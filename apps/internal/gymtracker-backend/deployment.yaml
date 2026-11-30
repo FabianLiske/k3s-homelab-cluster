@@ -1,0 +1,89 @@
+# GymTracker equipment catalogue backend (FastAPI + SQLite, single worker).
+#
+# - Single replica + `strategy: Recreate`: the SQLite database and the
+#   ReadWriteOnce volume must never be attached on two nodes at once.
+# - Non-root security context matching the image (uid/gid 10001);
+#   fsGroup 10001 makes the Longhorn volume writable.
+# - Readiness/liveness on /api/v1/healthz (503 while the database is
+#   unusable).
+# - The private GHCR image is pulled with the ghcr-cred secret; the
+#   ADMIN_TOKEN for all mutating API calls comes from the SOPS-encrypted
+#   gymtracker-backend secret.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gymtracker-backend
+  namespace: svc-gymtracker
+  labels: { app: gymtracker-backend }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+  selector:
+    matchLabels: { app: gymtracker-backend }
+  template:
+    metadata:
+      labels: { app: gymtracker-backend }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: ghcr-cred
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: Always
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gymtracker-backend
+          image: ghcr.io/fabianliske/gymtracker-backend:sha-14fde95
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          env:
+            - name: ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: gymtracker-backend
+                  key: adminToken
+            - name: DATA_DIR
+              value: /data
+            - name: PORT
+              value: "8000"
+          readinessProbe:
+            httpGet: { path: /api/v1/healthz, port: http }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /api/v1/healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits:   { cpu: 500m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: gymtracker-backend-data
+        - name: tmp
+          emptyDir: {}

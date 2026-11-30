@@ -1,0 +1,19 @@
+# GymTracker equipment catalogue backend (single-replica FastAPI + SQLite
+# on Longhorn). Exposed read-only (catalogue + images) at
+# https://gym.liske.cc via the internal ingress; all mutations require
+# the Bearer admin token from the encrypted secret below.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: svc-gymtracker
+labels:
+  - pairs:
+      app: gymtracker-backend
+      gitops: flux
+resources:
+  - namespace.yaml
+  - ghcr-cred-secret.yaml
+  - gymtracker-backend-secret.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml

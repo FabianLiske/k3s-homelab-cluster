@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gymtracker-backend
+  namespace: svc-gymtracker
+  labels: { app: gymtracker-backend }
+spec:
+  type: ClusterIP
+  selector: { app: gymtracker-backend }
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

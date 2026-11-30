@@ -1,0 +1,25 @@
+# Internal-only ingress: https://gym.liske.cc (DNS record already exists).
+# TLS via cert-manager (DNS-01) like the other *.liske.cc apps; the Android
+# app only accepts https:// server roots.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gymtracker-backend
+  namespace: svc-gymtracker
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-dns
+spec:
+  ingressClassName: nginx-internal
+  rules:
+    - host: gym.liske.cc
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gymtracker-backend
+                port: { number: 80 }
+  tls:
+    - hosts: [gym.liske.cc]
+      secretName: gymtracker-tls

@@ -5,6 +5,7 @@ resources:
   - ./home-assistant/
   - ./stirling-pdf/
   - ./linkding/
+  - ./gymtracker-backend/
   - ./media/
   - ./pelican/
   - ./image-compressor/
