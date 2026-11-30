@@ -4,6 +4,7 @@ metadata:
   name: litellm
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-dns
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
     # LAN clients and cluster workloads only, including when a caller
