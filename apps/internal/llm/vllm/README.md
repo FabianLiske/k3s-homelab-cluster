@@ -5,13 +5,12 @@ pinned to Hugging Face revision `017b9c7af6b5689d5dd426a76e0bc077eb5ca20a`,
 under both the compatibility name `local-chat` and its real model ID through the
 OpenAI-compatible API. It runs only on `wk-5` and uses both Intel Arc Pro B60
 GPUs as one tensor-parallel vLLM instance (`TP=2`). Model weights and the KV
-cache use FP8; the initial maximum context is 131,072 tokens.
+cache use FP8. The maximum context per request is 200,000 tokens.
 
 The workload uses Intel's pinned `llm-scaler-vllm` image for Arc Pro B-series
-multi-GPU inference. Prefix caching is enabled, requests are serialized for the
-single-user/large-context use case, and Qwen's reasoning and tool-call parsers
-are enabled. The model is served in language-only mode to reserve GPU memory for
-text workloads and KV cache.
+multi-GPU inference. Prefix caching and Qwen's reasoning and tool-call parsers
+are enabled. The model accepts text and images through Chat Completions, with
+up to eight concurrent sequences. Video input is disabled.
 
 The first startup downloads roughly 31 GB of model data to the local LLM volume
 and initializes both XPU workers, so it can take significantly longer than later

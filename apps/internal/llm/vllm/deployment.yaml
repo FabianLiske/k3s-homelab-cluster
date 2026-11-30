@@ -55,7 +55,7 @@ spec:
             - --kv-cache-dtype=fp8_e4m3
             - --mamba-ssm-cache-dtype=float16
             - --enable-prefix-caching
-            - --language-model-only
+            - '--limit-mm-per-prompt={"video":0}'
             - --enforce-eager
             - --trust-remote-code
             - --enable-auto-tool-choice
