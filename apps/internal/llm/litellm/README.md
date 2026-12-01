@@ -8,9 +8,11 @@ LiteLLM exposes the OpenAI-compatible gateway at
 | `local/qwen-3.8-27b` | `Qwen/Qwen3.8-27B-FP8` | vLLM on `wk-5` |
 | `local/qwen-3-embedding-0.6b` | `Qwen/Qwen3-Embedding-0.6B` | CPU Text Embeddings Inference on `wk-5` |
 | `external/jev-1.14` | `typesafe/jev-1.14` | OpenRouter Decisions API |
+| `external/codex-supervisor` | `chatgpt/gpt-6.2-sol` | Codex Responses API, dedicated team |
+| `external/deepseek-v4.1-flash-1017` | `openrouter/deepseek/deepseek-v4.1-flash-1017` | OpenRouter Chat Completions, same team |
 
-The gateway image is pinned to `v1.108.3`, the latest stable LTS release checked
-on 2026-11-08. See the [release notes](https://github.com/BerriAI/litellm/releases/tag/v1.108.3).
+The gateway uses `ghcr.io/berriai/litellm:v1.111.0`. See the
+[release notes](https://github.com/BerriAI/litellm/releases/tag/v1.111.0).
 
 The Qwen chat route defaults to `presence_penalty: 0.5`. Clients can override
 this per request. This default is applied by LiteLLM; direct requests to vLLM
@@ -207,3 +209,248 @@ Virtual keys for clients that use both chat and embeddings must allow
 `local/qwen-3.8-27b` and `local/qwen-3-embedding-0.6b`. Replace the old names
 in existing model allowlists through LiteLLM's key management API or admin UI;
 the virtual key itself does not need to be rotated.
+
+## ChatGPT subscription via Codex OAuth
+
+`external/codex-supervisor` uses `chatgpt/gpt-6.2-sol` via `/v1/responses`.
+GPT-6.2 Sol is listed for Codex by OpenAI and is in the installed 1.111.0
+LiteLLM model registry. Confirm entitlement and quota with the intended Plus
+account after authorization. [OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection)
+
+The team-scoped route uses team ID `725cde18-e062-42ab-a2f7-f69c4e44b5c3`.
+Create this dedicated team after deployment and before issuing its first key.
+Keep existing keys and teams outside this team. Proxy administrators can reach
+team deployments under LiteLLM's admin rules. These shell examples use Bash and
+assume `LITELLM_MASTER_KEY` and later `CODEX_SUPERVISOR_KEY` are already set
+through your password manager or a silent prompt. Keep shell tracing off.
+
+```bash
+curl -fsS https://llm.liske.cc/team/new \
+  -H @<(printf 'Authorization: Bearer %s\n' "$LITELLM_MASTER_KEY") \
+  -H 'Content-Type: application/json' \
+  --data '{"team_id":"725cde18-e062-42ab-a2f7-f69c4e44b5c3","team_alias":"codex-supervisor","models":["external/codex-supervisor","external/deepseek-v4.1-flash-1017"]}' \
+  | jq -e '{team_id, models}'
+```
+
+If the team already exists, confirm its ID and add the DeepSeek alias to its
+model list in the Admin UI. Create a dedicated AI API virtual key in that
+team with the explicit alias or aliases its client needs. An existing
+Codex-only key requires an explicit DeepSeek grant before it can call that
+route. Set the key's RPM and TPM limits as needed.
+Before bootstrapping OAuth, run the Responses request below with an existing
+non-admin key, including a key with broad model access if one exists. Expect
+a model access or model routing rejection. An upstream OAuth error means the
+request reached the provider and the isolation check failed.
+
+### Initial authorization and reauthentication
+
+After Flux applies the manifests, wait for the deployment. Enable device-code
+authorization in the intended ChatGPT account's security settings. For
+reauthentication, pause Codex consumers and let in-flight requests finish
+before running the same command. Run one bootstrap session at a time.
+
+```bash
+kubectl -n svc-llm rollout status deployment/litellm --timeout=5m
+kubectl -n svc-llm exec -it deployment/litellm -c litellm -- sh -ec '
+  umask 077
+  exec python -c "
+import json
+import logging
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from litellm.llms.chatgpt.authenticator import Authenticator
+
+logging.disable(logging.CRITICAL)
+target = Path(os.environ[\"CHATGPT_TOKEN_DIR\"]) / \"auth.json\"
+try:
+    with TemporaryDirectory(prefix=\"device-login-\", dir=target.parent) as tmp:
+        pending = Path(tmp) / \"auth.json\"
+        Authenticator(auth_file=str(pending)).get_access_token()
+        with pending.open() as handle:
+            state = json.load(handle)
+        if not all(state.get(key) for key in (\"access_token\", \"refresh_token\", \"id_token\")):
+            raise ValueError
+        pending.chmod(0o600)
+        pending.replace(target)
+except Exception:
+    raise SystemExit(\"Device authorization or auth-state save failed.\") from None
+print(\"ChatGPT OAuth state saved.\")
+"
+'
+```
+
+Open the verification URL printed in your terminal, sign in with the intended
+account and enter the displayed device code. Keep the code private. The Python
+process runs synchronously on its own main thread inside the existing
+container. It stages the new state on the same PVC and replaces the previous
+file only after successful authorization and validation. The return value from
+`get_access_token()` is discarded. The proxy reads the file on the next
+request, so reauthentication requires no gateway restart.
+
+The gateway uses `/var/lib/litellm/chatgpt/auth.json`. Its private directory is
+owned by UID/GID `65532:65532` with mode `0700`. The process starts with umask
+`0077`, and the init container repairs the mode of an existing file to
+`0600`. The separate `litellm-chatgpt-auth` claim has no recurring backup
+labels. The regular Longhorn backup jobs use explicit volume assignment and
+have no default group. If the PVC is lost, repeat device authorization.
+
+LiteLLM 1.111.0 refreshes on demand starting 60 seconds before expiry. Its
+authenticator reads and directly overwrites the JSON without a file lock or
+atomic replacement. A single replica and `Recreate` avoid overlap during
+Deployment rollouts, and the route sets `max_parallel_requests: 1` and
+`num_retries: 0` to limit overlapping routed attempts per proxy process.
+This limiter covers router attempts, so other processes, direct calls to the
+authenticator and out-of-band provider access can still race. Keep the PVC
+dedicated to this gateway and quiesce consumers during reauthentication.
+Treat a missing, invalid or rejected state as a signal to reauthenticate.
+
+### Responses smoke tests
+
+These tests use the dedicated virtual key. The first request checks the
+non-streamed Responses path with a reasoning parameter. The second checks SSE
+text deltas and a completion event. The tool test requires the model to emit a
+structured function call.
+
+```bash
+codex_responses() {
+  curl -fsS -N https://llm.liske.cc/v1/responses \
+    -H @<(printf 'Authorization: Bearer %s\n' "$CODEX_SUPERVISOR_KEY") \
+    -H 'Content-Type: application/json' --data-binary @-
+}
+
+codex_responses <<'JSON' | jq -e '.output[] | select(.type == "message") | .content[] | select(.type == "output_text") | .text'
+{"model":"external/codex-supervisor","input":[{"role":"user","content":"Reply with OK."}],"reasoning":{"effort":"medium"}}
+JSON
+
+codex_responses <<'JSON' | grep -E '^event: response\.(output_text\.delta|completed)$'
+{"model":"external/codex-supervisor","input":[{"role":"user","content":"Count from one to five."}],"stream":true}
+JSON
+
+codex_responses <<'JSON' | jq -e '.output[] | select(.type == "function_call" and .name == "lookup_status") | {name,call_id,arguments}'
+{"model":"external/codex-supervisor","input":[{"role":"user","content":"Call lookup_status with service gateway."}],"tools":[{"type":"function","name":"lookup_status","description":"Look up a service status","parameters":{"type":"object","properties":{"service":{"type":"string"}},"required":["service"],"additionalProperties":false},"strict":true}],"tool_choice":{"type":"function","name":"lookup_status"}}
+JSON
+```
+
+Verify both named SSE event types are present. Check the first response
+completes successfully with `reasoning.effort: medium`. The provider may omit
+reasoning details. For functional tool integration, the client executes the
+function and can send back a `function_call_output` referencing the returned
+`call_id`, with the prior input and output items in context. The Codex adapter
+sets upstream `store: false`, so use explicit context for that follow-up.
+
+### Persistence check after a pod restart
+
+Run the following during a maintenance window. It restarts the single-replica
+gateway, including its other routes. Compare pod UIDs and PVC binding before
+and after. Check metadata only, then repeat the Responses test without
+running device authorization again.
+
+```bash
+show_codex_state() {
+  kubectl -n svc-llm get deployment/litellm -o name
+  kubectl -n svc-llm get pods -l app.kubernetes.io/name=litellm,app.kubernetes.io/component=gateway \
+    -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
+  kubectl -n svc-llm get pvc litellm-chatgpt-auth \
+    -o custom-columns=CLAIM:.metadata.name,VOLUME:.spec.volumeName,STATUS:.status.phase
+  kubectl -n svc-llm exec deployment/litellm -c litellm -- sh -ec '
+    test -s "$CHATGPT_TOKEN_DIR/auth.json"
+    stat -c "%a %u:%g %n" "$CHATGPT_TOKEN_DIR" "$CHATGPT_TOKEN_DIR/auth.json"
+  '
+}
+show_codex_state
+kubectl -n svc-llm rollout restart deployment/litellm
+kubectl -n svc-llm rollout status deployment/litellm --timeout=5m
+show_codex_state
+```
+
+Expect a new pod UID, the same bound volume and modes `700` and `600`
+with `65532:65532` in both checks. To verify refresh independently from
+ordinary reuse, repeat a single request after the access token naturally
+expires and compare the file modification time with `stat -c "%y"`.
+
+## DeepSeek supervisor via OpenRouter
+
+`external/deepseek-v4.1-flash-1017` uses `/v1/chat/completions` and the existing
+`OPENROUTER_API_KEY` from `litellm-secrets`. It uses the Codex supervisor team
+ID and has its own explicit model grant. The public OpenRouter endpoint API
+confirmed the model ID and listed 56 active endpoints advertising reasoning,
+reasoning effort, tools and tool choice out of 57 entries on 2026-12-01.
+Endpoint availability and capability declarations can change.
+[OpenRouter endpoint API](https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash-1017/endpoints)
+
+The deployment sends `extra_body.reasoning.effort: max` directly to
+OpenRouter. LiteLLM 1.111.0 rewrites its generic `reasoning_effort: max`
+to `xhigh`, which DeepSeek's native API maps to `high`. Change the
+deployment's `extra_body.reasoning.effort` to configure the default. The
+catalog advertises parameter names. The effective effort mapping still
+depends on the OpenRouter backend.
+[OpenRouter reasoning](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens)
+· [DeepSeek effort levels](https://api-docs.deepseek.com/guides/thinking_mode/)
+
+OpenRouter tries cheaper providers first with `provider.sort: price`.
+`require_parameters: true` filters for the parameters in each request,
+including tools and tool choice when provided. `allow_fallbacks: true`
+allows another eligible provider for the same model. To enforce a rate
+ceiling, add `max_price` inside this model's existing
+`litellm_params.extra_body.provider` block. For example, the following limits
+rates to USD 0.15 per million prompt tokens and USD 0.60 per million
+completion tokens. The deployed configuration leaves the ceiling unset.
+An overly low ceiling can leave zero eligible providers. A rate ceiling
+does not bound total spend.
+[OpenRouter provider routing](https://openrouter.ai/docs/guides/routing/provider-selection#max-price)
+
+```yaml
+max_price:
+  prompt: 0.15
+  completion: 0.60
+```
+
+### DeepSeek smoke tests
+
+These are billable inference requests. Run them after rollout with a
+supervisor virtual key explicitly authorized for DeepSeek in
+`DEEPSEEK_SUPERVISOR_KEY`. Before the inference tests, use `GET /v1/models`
+with that key and with an existing non-admin key outside the team. Check
+that the alias is visible only to the authorized key. Confirm the
+selected upstream and usage in OpenRouter Activity after inference.
+
+```bash
+deepseek_chat() {
+  curl -fsS -N https://llm.liske.cc/v1/chat/completions \
+    -H @<(printf 'Authorization: Bearer %s\n' "$DEEPSEEK_SUPERVISOR_KEY") \
+    -H 'Content-Type: application/json' --data-binary @-
+}
+
+deepseek_chat <<'JSON' | jq -e '{text: .choices[0].message.content, finish: .choices[0].finish_reason, reasoning_tokens: .usage.completion_tokens_details.reasoning_tokens} | select(.finish == "stop" and (.text | length > 0))'
+{"model":"external/deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"Calculate 17 times 19. Return the number."}],"max_tokens":1024}
+JSON
+
+deepseek_chat <<'JSON' | awk '/^data: \{/ { frames++ } /^data: \[DONE\]\r?$/ { done = 1 } END { exit !(frames && done) }'
+{"model":"external/deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"Count from one to five."}],"stream":true,"max_tokens":1024}
+JSON
+
+deepseek_chat <<'JSON' | jq -e '.choices[0].message.tool_calls[] | select(.function.name == "lookup_status") | {name: .function.name, arguments: (.function.arguments | fromjson)}'
+{"model":"external/deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"Call lookup_status for gateway."}],"tools":[{"type":"function","function":{"name":"lookup_status","description":"Look up a service status","parameters":{"type":"object","properties":{"service":{"type":"string"}},"required":["service"],"additionalProperties":false}}}],"tool_choice":{"type":"function","function":{"name":"lookup_status"}},"max_tokens":1024}
+JSON
+```
+
+Reasoning token counts are optional provider telemetry. A successful response
+alone cannot verify which native effort the backend used. For the tool test,
+expect `lookup_status` with `service: gateway`.
+
+### Optional future fallback from Codex to DeepSeek
+
+The two aliases are currently selected explicitly by the client. A future
+server-side fallback can use the dedicated team's Router Settings
+`fallbacks` mapping from `external/codex-supervisor` to
+`external/deepseek-v4.1-flash-1017`. Give the calling key access to both and
+first verify the same API operation works on both routes, including
+reasoning and tool payloads. In particular, test the Responses path to
+DeepSeek before applying a router fallback for a Responses client. If the
+client uses each route's documented API, implement the switch client-side:
+retry only selected transient failures before any streamed output or tool
+execution, convert the Responses input and tool definitions to Chat
+Completions, and send the new request to the DeepSeek alias. Test with a
+simulated Codex failure before enabling automatic switching.
+[LiteLLM team router settings](https://docs.litellm.ai/docs/proxy/keys_teams_router_settings)

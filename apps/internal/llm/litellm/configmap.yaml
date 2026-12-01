@@ -34,6 +34,35 @@ data:
           model: openrouter/typesafe/jev-1.14
           api_key: os.environ/OPENROUTER_API_KEY
 
+      # LiteLLM's internal team deployment name and its client-facing alias.
+      - model_name: model_name_725cde18-e062-42ab-a2f7-f69c4e44b5c3_external/codex-supervisor
+        litellm_params:
+          model: chatgpt/gpt-6.2-sol
+          use_chat_completions_api: false
+          max_parallel_requests: 1
+          num_retries: 0
+        model_info:
+          mode: responses
+          team_id: 725cde18-e062-42ab-a2f7-f69c4e44b5c3
+          team_public_model_name: external/codex-supervisor
+
+      - model_name: model_name_725cde18-e062-42ab-a2f7-f69c4e44b5c3_external/deepseek-v4.1-flash-1017
+        litellm_params:
+          model: openrouter/deepseek/deepseek-v4.1-flash-1017
+          api_key: os.environ/OPENROUTER_API_KEY
+          use_chat_completions_api: true
+          extra_body:
+            reasoning:
+              effort: max
+            provider:
+              sort: price
+              allow_fallbacks: true
+              require_parameters: true
+        model_info:
+          mode: chat
+          team_id: 725cde18-e062-42ab-a2f7-f69c4e44b5c3
+          team_public_model_name: external/deepseek-v4.1-flash-1017
+
     general_settings:
       master_key: os.environ/LITELLM_MASTER_KEY
       database_url: os.environ/DATABASE_URL

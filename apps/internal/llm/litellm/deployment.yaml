@@ -7,13 +7,15 @@ metadata:
     app.kubernetes.io/component: gateway
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: litellm
   template:
     metadata:
       annotations:
-        llm.rohrbom.be/config-revision: "qwen-vision"
+        llm.rohrbom.be/config-revision: "codex-deepseek-v4.1-flash-1017"
         llm.rohrbom.be/secret-revision: "2026-09-05-rotate-1"
       labels:
         app.kubernetes.io/name: litellm
@@ -26,9 +28,42 @@ spec:
       nodeSelector:
         node.rohrbom.be/heavy-compute: "true"
       securityContext:
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       initContainers:
+        - name: prepare-chatgpt-auth
+          image: ghcr.io/berriai/litellm:v1.111.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -ec
+            - |
+              umask 077
+              mkdir -p /auth-volume/state
+              chmod 0700 /auth-volume/state
+              if [ -e /auth-volume/state/auth.json ]; then
+                chmod 0600 /auth-volume/state/auth.json
+              fi
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: chatgpt-auth
+              mountPath: /auth-volume
         - name: wait-for-postgresql
           image: docker.io/library/postgres:17.12
           imagePullPolicy: IfNotPresent
@@ -60,9 +95,12 @@ spec:
             - -ec
           args:
             - |
+              umask 077
               export DATABASE_URL="postgresql://litellm:${POSTGRES_PASSWORD}@litellm-postgresql:5432/litellm"
               exec litellm --config /etc/litellm/config.yaml --host 0.0.0.0 --port 4000
           env:
+            - name: CHATGPT_TOKEN_DIR
+              value: /var/lib/litellm/chatgpt
             - name: LITELLM_MASTER_KEY
               valueFrom:
                 secretKeyRef:
@@ -130,15 +168,24 @@ spec:
               cpu: "2"
               memory: 2Gi
           securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - ALL
           volumeMounts:
+            - name: chatgpt-auth
+              mountPath: /var/lib/litellm/chatgpt
+              subPath: state
             - name: config
               mountPath: /etc/litellm
               readOnly: true
       volumes:
+        - name: chatgpt-auth
+          persistentVolumeClaim:
+            claimName: litellm-chatgpt-auth
         - name: config
           configMap:
             name: litellm-config

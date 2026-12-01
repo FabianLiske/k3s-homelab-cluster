@@ -6,6 +6,7 @@ resources:
   - trilium-mcp-secret.yaml
   - knowledge-mcp-secret.yaml
   - configmap.yaml
+  - chatgpt-auth-pvc.yaml
   - postgresql-pvc.yaml
   - postgresql-service.yaml
   - postgresql-deployment.yaml
