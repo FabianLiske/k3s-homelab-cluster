@@ -78,12 +78,16 @@ spec:
           resources:
             # Chromium + Xvfb peak well above the Python server baseline;
             # raise the limits before running more than one replica.
+            # 2026-11-30: raised 1Gi -> 2Gi after repeated OOMKills
+            # (exit 137) — full searches with the shared Chromium peaked
+            # at ~915Mi under the old limit; browser-context parallelism
+            # (multiple concurrent tabs) needs even more headroom.
             requests:
               cpu: 100m
               memory: 256Mi
             limits:
               cpu: "1"
-              memory: 1Gi
+              memory: 2Gi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

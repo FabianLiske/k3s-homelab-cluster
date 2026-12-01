@@ -94,6 +94,12 @@ data:
         url: http://pricecheck-mcp.svc-llm.svc.cluster.local:8000/mcp
         transport: "http"
         description: "Current product prices at configured online shops"
+        # 2026-11-30: full multi-shop searches run several browser page
+        # loads (Chromium) and can take 2-3 minutes; the LiteLLM MCP
+        # client default of 60s aborted every such call with a 504
+        # "MCP tool call timed out after 60.0s". Raise this server's
+        # tool-call timeout well above the worst realistic search.
+        timeout: 300
       # Knowledge-Pipeline-MCP (RAG-Index ueber Trilium, svc-rag). Bearer-Key
       # (readwrite) kommt aus knowledge-mcp-secret (SOPS-encrypted); die
       # readonly-Variante wird von Open WebUI direkt (ohne Gateway) genutzt.
