@@ -28,14 +28,14 @@ data:
         model_info:
           mode: embedding
 
-      - model_name: external/jev-1.14
+      - model_name: external/openrouter/jev-1.14
         litellm_params:
           # Decision model: call /v1/systemone or /v1/decisions.
           model: openrouter/typesafe/jev-1.14
           api_key: os.environ/OPENROUTER_API_KEY
 
       # LiteLLM's internal team deployment name and its client-facing alias.
-      - model_name: model_name_725cde18-e062-42ab-a2f7-f69c4e44b5c3_external/codex-supervisor
+      - model_name: model_name_725cde18-e062-42ab-a2f7-f69c4e44b5c3_external/codex/gpt-6.2-sol
         litellm_params:
           model: chatgpt/gpt-6.2-sol
           use_chat_completions_api: false
@@ -44,9 +44,9 @@ data:
         model_info:
           mode: responses
           team_id: 725cde18-e062-42ab-a2f7-f69c4e44b5c3
-          team_public_model_name: external/codex-supervisor
+          team_public_model_name: external/codex/gpt-6.2-sol
 
-      - model_name: model_name_725cde18-e062-42ab-a2f7-f69c4e44b5c3_external/deepseek-v4.1-flash-1017
+      - model_name: model_name_725cde18-e062-42ab-a2f7-f69c4e44b5c3_external/openrouter/deepseek-v4.1-flash-1017
         litellm_params:
           model: openrouter/deepseek/deepseek-v4.1-flash-1017
           api_key: os.environ/OPENROUTER_API_KEY
@@ -61,7 +61,11 @@ data:
         model_info:
           mode: chat
           team_id: 725cde18-e062-42ab-a2f7-f69c4e44b5c3
-          team_public_model_name: external/deepseek-v4.1-flash-1017
+          team_public_model_name: external/openrouter/deepseek-v4.1-flash-1017
+
+    router_settings:
+      model_group_alias:
+        external/supervisor: external/codex/gpt-6.2-sol
 
     general_settings:
       master_key: os.environ/LITELLM_MASTER_KEY

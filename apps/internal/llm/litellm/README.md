@@ -7,9 +7,10 @@ LiteLLM exposes the OpenAI-compatible gateway at
 | --- | --- | --- |
 | `local/qwen-3.8-27b` | `Qwen/Qwen3.8-27B-FP8` | vLLM on `wk-5` |
 | `local/qwen-3-embedding-0.6b` | `Qwen/Qwen3-Embedding-0.6B` | CPU Text Embeddings Inference on `wk-5` |
-| `external/jev-1.14` | `typesafe/jev-1.14` | OpenRouter Decisions API |
-| `external/codex-supervisor` | `chatgpt/gpt-6.2-sol` | Codex Responses API, dedicated team |
-| `external/deepseek-v4.1-flash-1017` | `openrouter/deepseek/deepseek-v4.1-flash-1017` | OpenRouter Chat Completions, same team |
+| `external/openrouter/jev-1.14` | `typesafe/jev-1.14` | OpenRouter Decisions API |
+| `external/codex/gpt-6.2-sol` | `chatgpt/gpt-6.2-sol` | Codex Responses API, dedicated team |
+| `external/supervisor` | `external/codex/gpt-6.2-sol` | Native LiteLLM alias, same Codex deployment and team |
+| `external/openrouter/deepseek-v4.1-flash-1017` | `openrouter/deepseek/deepseek-v4.1-flash-1017` | OpenRouter Chat Completions, same team |
 
 The gateway uses `ghcr.io/berriai/litellm:v1.111.0`. See the
 [release notes](https://github.com/BerriAI/litellm/releases/tag/v1.111.0).
@@ -64,7 +65,7 @@ this secret field before its new pod can start.
 
 The deployment injects the key as `OPENROUTER_API_KEY`; `configmap.yaml`
 references it through `os.environ/OPENROUTER_API_KEY`. Clients authenticate
-with their LiteLLM virtual key and request `external/jev-1.14`. Add that alias
+with their LiteLLM virtual key and request `external/openrouter/jev-1.14`. Add that alias
 to any model-restricted virtual keys that should be allowed to use Jev.
 
 Jev returns structured decisions and probabilities. Use `/v1/systemone` for
@@ -75,14 +76,14 @@ ordinary chat client is insufficient. LiteLLM forwards requests to OpenRouter's
 or later; v1.104.3 adds OpenRouter's reported `usage.cost` to cost tracking.
 See [LiteLLM's OpenRouter decision integration](https://docs.litellm.ai/docs/providers/openrouter#decisions-jev).
 
-After deployment, test with a LiteLLM key allowed to use `external/jev-1.14`:
+After deployment, test with a LiteLLM key allowed to use `external/openrouter/jev-1.14`:
 
 ```bash
 curl --fail-with-body -sS https://llm.liske.cc/v1/systemone \
   -H "Authorization: Bearer ${LITELLM_API_KEY}" \
   -H 'Content-Type: application/json' \
   -d '{
-    "model": "external/jev-1.14",
+    "model": "external/openrouter/jev-1.14",
     "state": "The database is reachable and all service health checks passed.",
     "questions": {
       "healthy": {
@@ -212,7 +213,7 @@ the virtual key itself does not need to be rotated.
 
 ## ChatGPT subscription via Codex OAuth
 
-`external/codex-supervisor` uses `chatgpt/gpt-6.2-sol` via `/v1/responses`.
+`external/codex/gpt-6.2-sol` uses `chatgpt/gpt-6.2-sol` via `/v1/responses`.
 GPT-6.2 Sol is listed for Codex by OpenAI and is in the installed 1.111.0
 LiteLLM model registry. Confirm entitlement and quota with the intended Plus
 account after authorization. [OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection)
@@ -228,15 +229,17 @@ through your password manager or a silent prompt. Keep shell tracing off.
 curl -fsS https://llm.liske.cc/team/new \
   -H @<(printf 'Authorization: Bearer %s\n' "$LITELLM_MASTER_KEY") \
   -H 'Content-Type: application/json' \
-  --data '{"team_id":"725cde18-e062-42ab-a2f7-f69c4e44b5c3","team_alias":"codex-supervisor","models":["external/codex-supervisor","external/deepseek-v4.1-flash-1017"]}' \
+  --data '{"team_id":"725cde18-e062-42ab-a2f7-f69c4e44b5c3","team_alias":"codex-supervisor","models":["external/codex/gpt-6.2-sol","external/openrouter/deepseek-v4.1-flash-1017"]}' \
   | jq -e '{team_id, models}'
 ```
 
-If the team already exists, confirm its ID and add the DeepSeek alias to its
+If the team already exists, confirm its ID and set the canonical model names on its
 model list in the Admin UI. Create a dedicated AI API virtual key in that
 team with the explicit alias or aliases its client needs. An existing
 Codex-only key requires an explicit DeepSeek grant before it can call that
-route. Set the key's RPM and TPM limits as needed.
+route. Grant the canonical Codex model to use `external/supervisor`. Both
+names share the same deployment, auth file and parallel request limit.
+Set the key's RPM and TPM limits as needed.
 Before bootstrapping OAuth, run the Responses request below with an existing
 non-admin key, including a key with broad model access if one exists. Expect
 a model access or model routing rejection. An upstream OAuth error means the
@@ -320,15 +323,15 @@ codex_responses() {
 }
 
 codex_responses <<'JSON' | jq -e '.output[] | select(.type == "message") | .content[] | select(.type == "output_text") | .text'
-{"model":"external/codex-supervisor","input":[{"role":"user","content":"Reply with OK."}],"reasoning":{"effort":"medium"}}
+{"model":"external/supervisor","input":[{"role":"user","content":"Reply with OK."}],"reasoning":{"effort":"medium"}}
 JSON
 
 codex_responses <<'JSON' | grep -E '^event: response\.(output_text\.delta|completed)$'
-{"model":"external/codex-supervisor","input":[{"role":"user","content":"Count from one to five."}],"stream":true}
+{"model":"external/codex/gpt-6.2-sol","input":[{"role":"user","content":"Count from one to five."}],"stream":true}
 JSON
 
 codex_responses <<'JSON' | jq -e '.output[] | select(.type == "function_call" and .name == "lookup_status") | {name,call_id,arguments}'
-{"model":"external/codex-supervisor","input":[{"role":"user","content":"Call lookup_status with service gateway."}],"tools":[{"type":"function","name":"lookup_status","description":"Look up a service status","parameters":{"type":"object","properties":{"service":{"type":"string"}},"required":["service"],"additionalProperties":false},"strict":true}],"tool_choice":{"type":"function","name":"lookup_status"}}
+{"model":"external/codex/gpt-6.2-sol","input":[{"role":"user","content":"Call lookup_status with service gateway."}],"tools":[{"type":"function","name":"lookup_status","description":"Look up a service status","parameters":{"type":"object","properties":{"service":{"type":"string"}},"required":["service"],"additionalProperties":false},"strict":true}],"tool_choice":{"type":"function","name":"lookup_status"}}
 JSON
 ```
 
@@ -371,7 +374,7 @@ expires and compare the file modification time with `stat -c "%y"`.
 
 ## DeepSeek supervisor via OpenRouter
 
-`external/deepseek-v4.1-flash-1017` uses `/v1/chat/completions` and the existing
+`external/openrouter/deepseek-v4.1-flash-1017` uses `/v1/chat/completions` and the existing
 `OPENROUTER_API_KEY` from `litellm-secrets`. It uses the Codex supervisor team
 ID and has its own explicit model grant. The public OpenRouter endpoint API
 confirmed the model ID and listed 56 active endpoints advertising reasoning,
@@ -423,15 +426,15 @@ deepseek_chat() {
 }
 
 deepseek_chat <<'JSON' | jq -e '{text: .choices[0].message.content, finish: .choices[0].finish_reason, reasoning_tokens: .usage.completion_tokens_details.reasoning_tokens} | select(.finish == "stop" and (.text | length > 0))'
-{"model":"external/deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"Calculate 17 times 19. Return the number."}],"max_tokens":1024}
+{"model":"external/openrouter/deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"Calculate 17 times 19. Return the number."}],"max_tokens":1024}
 JSON
 
 deepseek_chat <<'JSON' | awk '/^data: \{/ { frames++ } /^data: \[DONE\]\r?$/ { done = 1 } END { exit !(frames && done) }'
-{"model":"external/deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"Count from one to five."}],"stream":true,"max_tokens":1024}
+{"model":"external/openrouter/deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"Count from one to five."}],"stream":true,"max_tokens":1024}
 JSON
 
 deepseek_chat <<'JSON' | jq -e '.choices[0].message.tool_calls[] | select(.function.name == "lookup_status") | {name: .function.name, arguments: (.function.arguments | fromjson)}'
-{"model":"external/deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"Call lookup_status for gateway."}],"tools":[{"type":"function","function":{"name":"lookup_status","description":"Look up a service status","parameters":{"type":"object","properties":{"service":{"type":"string"}},"required":["service"],"additionalProperties":false}}}],"tool_choice":{"type":"function","function":{"name":"lookup_status"}},"max_tokens":1024}
+{"model":"external/openrouter/deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"Call lookup_status for gateway."}],"tools":[{"type":"function","function":{"name":"lookup_status","description":"Look up a service status","parameters":{"type":"object","properties":{"service":{"type":"string"}},"required":["service"],"additionalProperties":false}}}],"tool_choice":{"type":"function","function":{"name":"lookup_status"}},"max_tokens":1024}
 JSON
 ```
 
@@ -443,8 +446,8 @@ expect `lookup_status` with `service: gateway`.
 
 The two aliases are currently selected explicitly by the client. A future
 server-side fallback can use the dedicated team's Router Settings
-`fallbacks` mapping from `external/codex-supervisor` to
-`external/deepseek-v4.1-flash-1017`. Give the calling key access to both and
+`fallbacks` mapping from `external/codex/gpt-6.2-sol` to
+`external/openrouter/deepseek-v4.1-flash-1017`. Give the calling key access to both and
 first verify the same API operation works on both routes, including
 reasoning and tool payloads. In particular, test the Responses path to
 DeepSeek before applying a router fallback for a Responses client. If the
