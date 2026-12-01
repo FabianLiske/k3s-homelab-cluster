@@ -8,9 +8,9 @@ LiteLLM exposes the OpenAI-compatible gateway at
 | `local/qwen-3.8-27b` | `Qwen/Qwen3.8-27B-FP8` | vLLM on `wk-5` |
 | `local/qwen-3-embedding-0.6b` | `Qwen/Qwen3-Embedding-0.6B` | CPU Text Embeddings Inference on `wk-5` |
 | `external/openrouter/jev-1.14` | `typesafe/jev-1.14` | OpenRouter Decisions API |
-| `external/codex/gpt-6.2-sol` | `chatgpt/gpt-6.2-sol` | Codex Responses API, dedicated team |
-| `external/supervisor` | `external/codex/gpt-6.2-sol` | Native LiteLLM alias, same Codex deployment and team |
-| `external/openrouter/deepseek-v4.1-flash-1017` | `openrouter/deepseek/deepseek-v4.1-flash-1017` | OpenRouter Chat Completions, same team |
+| `external/codex/gpt-6.2-sol` | `chatgpt/gpt-6.2-sol` | Codex Responses API |
+| `external/supervisor` | `external/codex/gpt-6.2-sol` | Native LiteLLM alias, same Codex deployment |
+| `external/openrouter/deepseek-v4.1-flash-1017` | `openrouter/deepseek/deepseek-v4.1-flash-1017` | OpenRouter Chat Completions |
 
 The gateway uses `ghcr.io/berriai/litellm:v1.111.0`. See the
 [release notes](https://github.com/BerriAI/litellm/releases/tag/v1.111.0).
@@ -218,32 +218,16 @@ GPT-6.2 Sol is listed for Codex by OpenAI and is in the installed 1.111.0
 LiteLLM model registry. Confirm entitlement and quota with the intended Plus
 account after authorization. [OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection)
 
-The team-scoped route uses team ID `725cde18-e062-42ab-a2f7-f69c4e44b5c3`.
-Create this dedicated team after deployment and before issuing its first key.
-Keep existing keys and teams outside this team. Proxy administrators can reach
-team deployments under LiteLLM's admin rules. These shell examples use Bash and
-assume `LITELLM_MASTER_KEY` and later `CODEX_SUPERVISOR_KEY` are already set
-through your password manager or a silent prompt. Keep shell tracing off.
+Create an AI API virtual key per application in the Admin UI and select
+its allowed models explicitly. Grant `external/codex/gpt-6.2-sol` to allow
+both that name and `external/supervisor`. They share the same deployment,
+auth file and parallel request limit. Grant
+`external/openrouter/deepseek-v4.1-flash-1017` separately. Empty model lists
+and `all-proxy-models` allow new proxy models by default.
 
-```bash
-curl -fsS https://llm.liske.cc/team/new \
-  -H @<(printf 'Authorization: Bearer %s\n' "$LITELLM_MASTER_KEY") \
-  -H 'Content-Type: application/json' \
-  --data '{"team_id":"725cde18-e062-42ab-a2f7-f69c4e44b5c3","team_alias":"codex-supervisor","models":["external/codex/gpt-6.2-sol","external/openrouter/deepseek-v4.1-flash-1017"]}' \
-  | jq -e '{team_id, models}'
-```
-
-If the team already exists, confirm its ID and set the canonical model names on its
-model list in the Admin UI. Create a dedicated AI API virtual key in that
-team with the explicit alias or aliases its client needs. An existing
-Codex-only key requires an explicit DeepSeek grant before it can call that
-route. Grant the canonical Codex model to use `external/supervisor`. Both
-names share the same deployment, auth file and parallel request limit.
-Set the key's RPM and TPM limits as needed.
-Before bootstrapping OAuth, run the Responses request below with an existing
-non-admin key, including a key with broad model access if one exists. Expect
-a model access or model routing rejection. An upstream OAuth error means the
-request reached the provider and the isolation check failed.
+Use `GET /v1/models` to check the application key's catalog before running
+inference. The shell examples assume Bash and a key loaded from your password
+manager or a silent prompt. Keep shell tracing off.
 
 ### Initial authorization and reauthentication
 
@@ -375,8 +359,8 @@ expires and compare the file modification time with `stat -c "%y"`.
 ## DeepSeek supervisor via OpenRouter
 
 `external/openrouter/deepseek-v4.1-flash-1017` uses `/v1/chat/completions` and the existing
-`OPENROUTER_API_KEY` from `litellm-secrets`. It uses the Codex supervisor team
-ID and has its own explicit model grant. The public OpenRouter endpoint API
+`OPENROUTER_API_KEY` from `litellm-secrets`. Grant this model directly
+to each application key that needs it. The public OpenRouter endpoint API
 confirmed the model ID and listed 56 active endpoints advertising reasoning,
 reasoning effort, tools and tool choice out of 57 entries on 2026-12-01.
 Endpoint availability and capability declarations can change.
@@ -414,7 +398,7 @@ max_price:
 These are billable inference requests. Run them after rollout with a
 supervisor virtual key explicitly authorized for DeepSeek in
 `DEEPSEEK_SUPERVISOR_KEY`. Before the inference tests, use `GET /v1/models`
-with that key and with an existing non-admin key outside the team. Check
+with that key and with an existing non-admin key without the DeepSeek model grant. Check
 that the alias is visible only to the authorized key. Confirm the
 selected upstream and usage in OpenRouter Activity after inference.
 
@@ -445,7 +429,7 @@ expect `lookup_status` with `service: gateway`.
 ### Optional future fallback from Codex to DeepSeek
 
 The two aliases are currently selected explicitly by the client. A future
-server-side fallback can use the dedicated team's Router Settings
+server-side fallback can use the virtual key's Router Settings
 `fallbacks` mapping from `external/codex/gpt-6.2-sol` to
 `external/openrouter/deepseek-v4.1-flash-1017`. Give the calling key access to both and
 first verify the same API operation works on both routes, including
@@ -456,4 +440,4 @@ retry only selected transient failures before any streamed output or tool
 execution, convert the Responses input and tool definitions to Chat
 Completions, and send the new request to the DeepSeek alias. Test with a
 simulated Codex failure before enabling automatic switching.
-[LiteLLM team router settings](https://docs.litellm.ai/docs/proxy/keys_teams_router_settings)
+[LiteLLM key router settings](https://docs.litellm.ai/docs/proxy/keys_teams_router_settings)
