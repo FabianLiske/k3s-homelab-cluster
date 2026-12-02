@@ -58,9 +58,29 @@ data:
         model_info:
           mode: chat
 
+      - model_name: external/openrouter/glm-5.3
+        litellm_params:
+          model: openrouter/z-ai/glm-5.3
+          api_key: os.environ/OPENROUTER_API_KEY
+
+      - model_name: external/openrouter/glm-5.3-flash
+        litellm_params:
+          model: openrouter/z-ai/glm-5.3-flash
+          api_key: os.environ/OPENROUTER_API_KEY
+
+      - model_name: external/openrouter/solar-mini-4-5
+        litellm_params:
+          model: openrouter/upstage/solar-mini-4-5
+          api_key: os.environ/OPENROUTER_API_KEY
+
     router_settings:
       model_group_alias:
         external/supervisor: external/codex/gpt-6.2-sol
+        agent/coder: external/openrouter/deepseek-v4.1-flash-1017
+        agent/supervisor: external/openrouter/glm-5.3
+        agent/worker: external/openrouter/glm-5.3-flash
+        agent/lightweight: external/openrouter/solar-mini-4-5
+        agent/decision: external/openrouter/jev-1.14
 
     general_settings:
       master_key: os.environ/LITELLM_MASTER_KEY
