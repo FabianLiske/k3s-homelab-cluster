@@ -18,8 +18,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: vaultwarden
-          image: vaultwarden/server:latest
-          imagePullPolicy: Always
+          image: vaultwarden/server:1.37.5
           ports: [{ name: http, containerPort: 80 }]
           envFrom:
             - configMapRef: { name: vaultwarden-config }
