@@ -18,7 +18,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: redis
-          image: docker.io/valkey/valkey:9@sha256:3eeb09785cd61ec8e3be35f8804c8892080f3ca21934d628abc24ee4ed1698f6
+          image: docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
           imagePullPolicy: IfNotPresent
           ports:
             - name: redis
