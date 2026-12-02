@@ -12,5 +12,3 @@ resources:
   - ./jupyter/
   - ./llm/
   - ./rag/
-  # Retain the archived Hermes instance's namespace and data only.
-  - ./hermes-data/

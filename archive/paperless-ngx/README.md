@@ -11,6 +11,3 @@ erforderlich; die PVCs/PVs werden mit dem Namespace bei der Flux-Prune
 entsorgt. Das SOPS-verschlüsselte `paperless-secret.yaml` bleibt wie beim
 qbittorrent-backup-Archiv als Referenz erhalten.
 
-Der `update-catalog.yaml`-Eintrag wurde nicht in diesem Commit entfernt, da
-zu diesem Zeitpunkt eine größere uncommittete Katalog-Umstrukturierung offen
-war; die Komponente ist im Katalog noch einzutragen zu streichen.
