@@ -102,10 +102,10 @@ async def usage(db, consumer, session, start):
                         (WHERE admitted_at >= %s - interval '1 minute'), 0) AS token_units_per_minute,
                       coalesce(sum(greatest(token_units,actual_tokens)) FILTER
                         (WHERE admitted_at >= %s - interval '1 hour'), 0) AS token_units_per_hour,
-                      coalesce(sum(greatest(reserved_microusd,actual_microusd)), 0) AS microusd_per_day,
+                      coalesce(sum(coalesce(actual_microusd,reserved_microusd)), 0) AS microusd_per_day,
                       count(*) FILTER (WHERE session = %s) AS session_requests,
                       coalesce(sum(greatest(token_units,actual_tokens)) FILTER (WHERE session = %s), 0) AS session_token_units,
-                      coalesce(sum(greatest(reserved_microusd,actual_microusd)) FILTER (WHERE session = %s), 0) AS session_microusd
+                      coalesce(sum(coalesce(actual_microusd,reserved_microusd)) FILTER (WHERE session = %s), 0) AS session_microusd
                FROM llm_routing.attempt WHERE consumer = %s AND admitted_at >= %s - interval '1 day'""",
             (start, start, start, start, session, session, session, consumer, start),
         )
@@ -200,7 +200,7 @@ async def reserve(config, candidates, consumer, session, role, profile, expected
             else:
                 cost = math.ceil(input_units * candidate.price["prompt"] + output_limit * candidate.price["completion"])
                 await cur.execute(
-                    """SELECT coalesce(sum(greatest(reserved_microusd,actual_microusd)),0) AS spend
+                    """SELECT coalesce(sum(coalesce(actual_microusd,reserved_microusd)),0) AS spend
                        FROM llm_routing.attempt WHERE provider = 'openrouter' AND admitted_at >= %s - interval '1 day'""",
                     (start,),
                 )

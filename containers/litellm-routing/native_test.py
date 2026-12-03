@@ -113,6 +113,29 @@ def check_native_spend(key):
     print("PASS native OpenRouter spend logs for role and direct alias, Chat and Responses, JSON and SSE", flush=True)
 
 
+def check_session_budget_settlement():
+    status, result = request("/key/generate", {"models": [ROLE, PAID], "key_alias": "session-spend-fixture"}, MASTER)
+    assert status == 200, (status, result[:1000])
+    key = json.loads(result)["key"]
+    set_quota(90)
+    for _ in range(2):
+        invoke(key, ROLE, "responses", RESPONSES, 200, "paid", session="settled-cost")
+
+    with psycopg.connect(environ["DATABASE_URL"], dbname="litellm_routing") as db:
+        recent = db.execute(
+            "SELECT id, reserved_microusd, actual_microusd FROM llm_routing.attempt ORDER BY admitted_at DESC LIMIT 2"
+        ).fetchall()
+        assert sum(row[1] for row in recent) > 3000
+        assert sum(row[2] for row in recent) < 3000
+        # Reproduce a missing provider charge in a historical attempt.
+        db.execute("UPDATE llm_routing.attempt SET actual_microusd = NULL WHERE id = %s", (recent[0][0],))
+
+    response = invoke(key, PAID, "responses", RESPONSES, 429, session="settled-cost")
+    assert "llm_routing:session_microusd" in response, response
+    invoke(key, ROLE, "responses", RESPONSES, 200, "paid", session="another-session")
+    print("PASS session budget uses settled charges and keeps unknown-cost reservations", flush=True)
+
+
 def checks():
     keys = []
     roles = [role for role, *_ in ROLES]
@@ -245,6 +268,8 @@ def main():
         role["active"] = True
     config["profiles"]["fixture"] = {**config["profiles"]["default"], "requests_per_minute": 2}
     config["consumer_profiles"]["limited-fixture"] = "fixture"
+    config["profiles"]["session-spend"] = {**config["profiles"]["default"], "session_microusd": 3000}
+    config["consumer_profiles"]["session-spend-fixture"] = "session-spend"
     base = yaml.safe_load(yaml.safe_load(Path("/manifests/configmap.yaml").read_text())["data"]["config.yaml"])
     base.pop("mcp_servers", None)
     base["general_settings"]["proxy_batch_write_at"] = 1
@@ -274,6 +299,7 @@ def main():
             try:
                 wait_for_gateway(gateway)
                 key, low = checks()
+                check_session_budget_settlement()
                 gateway.terminate()
                 gateway.wait(timeout=20)
                 gateway = subprocess.Popen(command, env=env, stdout=handle, stderr=subprocess.STDOUT)
