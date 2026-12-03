@@ -9,7 +9,7 @@
  ],
  "refresh": "30s",
  "schemaVersion": 39,
- "version": 1,
+ "version": 2,
  "editable": true,
  "timezone": "browser",
  "time": {
@@ -1167,6 +1167,484 @@
      "instant": true
     }
    ]
+  },
+  {
+   "type": "row",
+   "title": "Codex-Kontingent und Routing",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 84
+   },
+   "id": 200,
+   "panels": []
+  },
+  {
+   "id": 201,
+   "type": "timeseries",
+   "title": "Codex-Kontingent",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 85
+   },
+   "targets": [
+    {
+     "expr": "codex_quota_used_percent",
+     "legendFormat": "{{window_minutes}} min",
+     "refId": "A",
+     "instant": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   }
+  },
+  {
+   "id": 202,
+   "type": "timeseries",
+   "title": "Zeit bis zum Quota-Reset",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 85
+   },
+   "targets": [
+    {
+     "expr": "clamp_min(codex_quota_reset_timestamp_seconds - time(), 0)",
+     "legendFormat": "{{window_minutes}} min",
+     "refId": "A",
+     "instant": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   }
+  },
+  {
+   "id": 203,
+   "type": "timeseries",
+   "title": "Collector und Prometheus-Scrape",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 93
+   },
+   "targets": [
+    {
+     "expr": "codex_quota_collector_healthy or label_replace(up{job=\"codex-quota-collector\"}, \"state\", \"scrape\", \"job\", \".*\")",
+     "legendFormat": "{{state}} {{__name__}}",
+     "refId": "A",
+     "instant": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   }
+  },
+  {
+   "id": 204,
+   "type": "timeseries",
+   "title": "Alter der letzten Quota-Beobachtung",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 93
+   },
+   "targets": [
+    {
+     "expr": "clamp_min(time() - (codex_quota_observed_timestamp_seconds > 0), 0)",
+     "legendFormat": "Snapshot",
+     "refId": "A",
+     "instant": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   }
+  },
+  {
+   "id": 205,
+   "type": "timeseries",
+   "title": "Routing nach Rolle und Provider",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 101
+   },
+   "targets": [
+    {
+     "expr": "sum by(role,provider) (rate(llm_routing_requests_total[5m]))",
+     "legendFormat": "{{role}} · {{provider}}",
+     "refId": "A",
+     "instant": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   }
+  },
+  {
+   "id": 206,
+   "type": "timeseries",
+   "title": "OpenRouter-Auswahl nach Grund",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 101
+   },
+   "targets": [
+    {
+     "expr": "sum by(role,reason) (increase(llm_routing_requests_total{provider=\"openrouter\"}[1h]))",
+     "legendFormat": "{{role}} · {{reason}}",
+     "refId": "A",
+     "instant": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   }
+  },
+  {
+   "id": 207,
+   "type": "timeseries",
+   "title": "Gemeldete Tokens nach Provider",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 109
+   },
+   "targets": [
+    {
+     "expr": "sum by(provider) (increase(llm_routing_observed_tokens_total[1h]))",
+     "legendFormat": "{{provider}}",
+     "refId": "A",
+     "instant": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   },
+   "description": "Provider-Usage aus regulär abgeschlossenen Antworten."
+  },
+  {
+   "id": 208,
+   "type": "stat",
+   "title": "OpenRouter-Kosten (24h)",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 109
+   },
+   "targets": [
+    {
+     "expr": "sum by(requested_model) (increase(litellm_spend_metric_total{api_provider=\"openrouter\"}[24h]))",
+     "legendFormat": "{{requested_model}}",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD"
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "description": "Native LiteLLM-Kosten für OpenRouter nach angefordertem Modell. Bei fehlender Usage, etwa nach Verbindungsabbruch, bleibt OpenRouter Activity maßgeblich."
+  },
+  {
+   "id": 209,
+   "type": "timeseries",
+   "title": "Schutzwarnungen nach Profil",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 117
+   },
+   "targets": [
+    {
+     "expr": "sum by(profile,limit) (increase(llm_routing_warnings_total[1h]))",
+     "legendFormat": "{{profile}} · {{limit}}",
+     "refId": "A",
+     "instant": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   }
+  },
+  {
+   "id": 210,
+   "type": "timeseries",
+   "title": "Abgewiesene Anfragen nach Profil",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 117
+   },
+   "targets": [
+    {
+     "expr": "sum by(profile,reason) (increase(llm_routing_rejections_total[1h]))",
+     "legendFormat": "{{profile}} · {{reason}}",
+     "refId": "A",
+     "instant": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   }
+  },
+  {
+   "id": 211,
+   "type": "timeseries",
+   "title": "Provider- und Policy-Fehler",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 125
+   },
+   "targets": [
+    {
+     "expr": "sum by(provider,reason) (increase(llm_routing_errors_total[1h]))",
+     "legendFormat": "{{provider}} · {{reason}}",
+     "refId": "A",
+     "instant": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   }
+  },
+  {
+   "id": 212,
+   "type": "timeseries",
+   "title": "Collector-Fehler",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 125
+   },
+   "targets": [
+    {
+     "expr": "sum by(reason) (increase(codex_quota_collector_errors_total[1h]))",
+     "legendFormat": "{{reason}}",
+     "refId": "A",
+     "instant": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   }
+  },
+  {
+   "id": 213,
+   "type": "timeseries",
+   "title": "Token-Nutzung benannter API-Schlüssel",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 133
+   },
+   "description": "Erfasste Input-Tokens für verwaltete Routen. Der Alias stammt aus der administrativen Schlüsselerstellung.",
+   "targets": [
+    {
+     "expr": "sum by(api_key_alias,api_provider) (increase(litellm_input_tokens_metric_total{api_key_alias!~\"^(|None|unknown)$\",model_id=~\"routing:.*\"}[1h]))",
+     "legendFormat": "{{api_key_alias}} · {{api_provider}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   }
+  },
+  {
+   "id": 214,
+   "type": "timeseries",
+   "title": "OpenRouter-Kosten benannter API-Schlüssel",
+   "datasource": "PBFA97CFB590B2093",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 133
+   },
+   "targets": [
+    {
+     "expr": "sum by(api_key_alias) (increase(litellm_spend_metric_total{api_provider=\"openrouter\",api_key_alias!~\"^(|None|unknown)$\",model_id=~\"routing:.*\"}[1h]))",
+     "legendFormat": "{{api_key_alias}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": []
+    }
+   }
   }
  ]
 }

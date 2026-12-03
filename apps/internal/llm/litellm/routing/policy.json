@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "stale_seconds": 180,
+  "session_idle_seconds": 1800,
+  "lease_seconds": 660,
+  "provider_cooldown_seconds": 60,
+  "max_request_bytes": 2097152,
+  "max_output_tokens": 64000,
+  "default_output_tokens": 16384,
+  "codex_parallel": 1,
+  "codex_requests_per_minute": 35,
+  "codex_token_units_per_hour": 42000000,
+  "global_microusd_per_day": 15000000,
+  "codex_models": {
+    "external/codex/gpt-6.2-sol": {"model": "chatgpt/gpt-6.2-sol", "available": true, "manual_only": false},
+    "external/codex/gpt-6.2-terra": {"model": "chatgpt/gpt-6.2-terra", "available": false, "manual_only": false},
+    "external/codex/gpt-6.2-luna": {"model": "chatgpt/gpt-6.2-luna", "available": false, "manual_only": false},
+    "external/codex/gpt-6.2-astra": {"model": "chatgpt/gpt-6.2-astra", "available": true, "manual_only": true}
+  },
+  "paid_models": {
+    "external/openrouter/glm-5.3": {"model": "openrouter/z-ai/glm-5.3", "max_price": {"prompt": 0.6, "completion": 3.1}},
+    "external/openrouter/deepseek-v4.1-flash-1017": {"model": "openrouter/deepseek/deepseek-v4.1-flash-1017", "max_price": {"prompt": 0.4, "completion": 1.5}},
+    "external/openrouter/glm-5.3-flash": {"model": "openrouter/z-ai/glm-5.3-flash", "max_price": {"prompt": 0.3, "completion": 1.0}},
+    "external/openrouter/solar-mini-4-5": {"model": "openrouter/upstage/solar-mini-4-5", "max_price": {"prompt": 0.05, "completion": 0.15}}
+  },
+  "roles": {
+    "agent/supervisor": {"codex": "external/codex/gpt-6.2-sol", "paid": "external/openrouter/glm-5.3", "threshold": 90, "active": false},
+    "agent/coder": {"codex": "external/codex/gpt-6.2-terra", "paid": "external/openrouter/deepseek-v4.1-flash-1017", "threshold": 80, "active": false},
+    "agent/worker": {"codex": "external/codex/gpt-6.2-luna", "paid": "external/openrouter/glm-5.3-flash", "threshold": 60, "active": false},
+    "agent/lightweight": {"codex": "external/codex/gpt-6.2-luna", "paid": "external/openrouter/solar-mini-4-5", "threshold": 40, "active": false}
+  },
+  "profiles": {
+    "default": {
+      "token_units_per_minute": 8000000, "token_units_per_hour": 50000000,
+      "requests_per_minute": 90, "requests_per_hour": 1200,
+      "microusd_per_day": 8000000, "session_token_units": 35000000,
+      "session_requests": 600, "session_microusd": 4000000, "warning_fraction": 0.75
+    }
+  },
+  "consumer_profiles": {}
+}

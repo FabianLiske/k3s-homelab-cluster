@@ -1,0 +1,53 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: llm-routing-bootstrap-v1
+spec:
+  backoffLimit: 5
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: docker.io/library/postgres:17.12
+          command: [psql, -X, -h, litellm-postgresql, -U, litellm, -d, litellm, -f, /schema/bootstrap.sql]
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-database-secrets
+                  key: POSTGRES_PASSWORD
+            - name: ROUTING_GATEWAY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: llm-routing-gateway
+                  key: ROUTING_DB_PASSWORD
+            - name: ROUTING_COLLECTOR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: llm-routing-collector
+                  key: ROUTING_DB_PASSWORD
+          volumeMounts:
+            - name: schema
+              mountPath: /schema
+              readOnly: true
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: schema
+          configMap:
+            name: llm-routing-schema-v1

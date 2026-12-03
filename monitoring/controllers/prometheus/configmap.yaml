@@ -154,6 +154,13 @@ data:
           # Hoch-kardinale Labels entfernen (client_ip, user_agent, user_email, end_user)
           - regex: 'client_ip|user_agent|user_email|end_user'
             action: labeldrop
+      - job_name: codex-quota-collector
+        static_configs:
+          - targets: ['codex-quota-collector.svc-llm.svc:9108']
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: '^codex_quota_.*$'
+            action: keep
       # === GPU: Intel XPU SMI Exporter (DNS-SD) ===
       - job_name: xpu-smi
         dns_sd_configs:

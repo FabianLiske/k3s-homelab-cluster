@@ -11,6 +11,8 @@ spec:
   template:
     metadata:
       labels: { app: prometheus }
+      annotations:
+        monitoring.rohrbom.be/config-revision: codex-quota-collector-v1
     spec:
       serviceAccountName: prometheus
       securityContext:
