@@ -88,7 +88,7 @@ spec:
                 - ALL
       containers:
         - name: litellm
-          image: ghcr.io/fabianliske/k3s-homelab-cluster/llm-routing-gateway@sha256:6c9ab0caf37300ae675dec402c7adc61da7d39366fc4d0dd0ce2ab8090536b3c
+          image: ghcr.io/fabianliske/k3s-homelab-cluster/llm-routing-gateway@sha256:4eeebe6b060de0a0582a3e5c0c5d6bfdc9028c218dc7f684b1362315455445ac
           imagePullPolicy: IfNotPresent
           command:
             - sh
