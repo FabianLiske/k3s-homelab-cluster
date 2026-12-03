@@ -4,9 +4,17 @@ The [operations runbook](intelligent-llm-routing-operations.md) describes the pr
 
 The prototypes run off-cluster and are outside the Kustomize trees. The production gateway was queried only for the running image. Its ready pod reported the same digest used by the local harness, `ghcr.io/berriai/litellm@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46` (v1.111.0). The routing harness ran on loopback with no external network and mounted no production credentials. Separately, a live account check used one short authorized inference through the existing gateway and the collector’s independently authorized session. The production deployment and its OAuth store were neither inspected for credentials nor modified. [Reproduction commands](../experiments/llm-routing/README.md).
 
-## Production candidate verification on 2026-12-03
+## Production verification on 2026-12-03
 
-The production source and GitOps manifests are prepared locally. The collector/database stage and the supervisor gateway activation are separate commits. Deployment depends on publication approval, GHCR image availability and Flux reconciliation. The local verification below does not establish that the new components are running on Kubernetes.
+Flux reconciled the collector, quota database and monitoring stage at `5c8deab` and the supervisor gateway pilot at `ba94bdb`. Both images were published by GitHub Actions and pulled by digest. The collector published both real quota windows and recovered after pod replacement with its isolated OAuth session on the existing PVC. The new gateway kept the existing service and inference OAuth PVC. Its catalog contained all 14 baseline aliases plus Astra and returned 61 tools across the five baseline MCP integrations.
+
+The five-hour window crossed the configured 90% supervisor threshold during the rollout. A new supervisor session completed one streamed call on GLM 5.3 with rejection reason `quota_five_hour` for the Codex candidate. Manual Sol and Astra streamed through Codex while the role threshold was exceeded, and Sol emitted the requested function call. Coder, worker and lightweight reached their configured DeepSeek, GLM Flash and Solar OpenRouter deployments. The manual GLM 5.3 alias used OpenRouter explicitly. The output cap rejected an oversized output limit before dispatch and produced a matching Prometheus rejection series.
+
+Prometheus received the quota, reset, route decision and provider token metrics. Each of the six paid verification attempts reported a realized cost in the admission ledger. The native spend series did not capture those Responses costs. The new Grafana cost panels use the routing callback's provider-reported counter and the original native panels remain available.
+
+## Isolated production candidate verification on 2026-12-03
+
+The following checks preceded the real rollout and used the images and manifests prepared for the two GitOps stages.
 
 | Scope | Evidence |
 | --- | --- |
@@ -14,7 +22,7 @@ The production source and GitOps manifests are prepared locally. The collector/d
 | Packaged collector with actual ChatGPT quota | The Codex App Server 0.173.0 image read both live windows on the already-authorized isolated session. A separate disposable PostgreSQL instance received and retained a fresh account-bound observation. The metrics endpoint exposed both windows and reported healthy before and after a collector restart using the same state. |
 | Packaged gateway with simulated inference | The pinned LiteLLM image, disposable PostgreSQL, native virtual keys and mock upstreams exercised Chat Completions, Responses, tool calls and terminal SSE. Both quota thresholds, stale and unavailable state, explicit alias pinning, original restricted-key alias ACLs, each designated paid model, and the outbound price/output caps were exercised. An interrupted Codex stream retained its account slot across models and gateway restart. The restart also preserved key authorization and an enforced rate limit. |
 | Kubernetes and monitoring configuration | Kustomize rendered apps and monitoring. Kubernetes server-side dry run accepted the gateway and collector resources and dummy secrets with the production schema. SOPS decryption confirmed separate database identities and the shared binding. The production Prometheus version parsed the proposed scrape configuration with `promtool`. Existing dashboard panels were retained. |
-| Outstanding live checks | GHCR publication and Flux reconciliation, application workload rollout, production collection on the private PVC, Astra inference, functional aliases and fallbacks through the deployed gateway, consumer/MCP smoke tests and Grafana ingestion. Long-run automatic refresh across natural OAuth expiry remains an operational observation. |
+| Operational follow-up | Long-run automatic refresh across natural OAuth expiry remains an operational observation. Malformed, stale and unavailable quota conditions were exercised with synthetic inputs in isolation. |
 
 A read-only baseline on the current production gateway confirmed 14 existing model aliases and 61 discoverable tools across the five existing MCP integrations. Prometheus accepted all 14 staged dashboard expressions and returned five series for the historical OpenRouter spend query. The [rollout smoke check](../tools/llm-routing/smoke.py) verified one ledger entry per streamed request through the packaged gateway with disposable PostgreSQL and simulated upstreams for supervisor Codex tool calling, manual Astra and explicit OpenRouter. Those simulated requests did not establish live inference on the new routes.
 

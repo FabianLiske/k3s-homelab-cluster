@@ -9,7 +9,7 @@
  ],
  "refresh": "30s",
  "schemaVersion": 39,
- "version": 2,
+ "version": 3,
  "editable": true,
  "timezone": "browser",
  "time": {
@@ -1416,7 +1416,7 @@
   {
    "id": 208,
    "type": "stat",
-   "title": "OpenRouter-Kosten (24h)",
+   "title": "Gemeldete OpenRouter-Kosten seit Gateway-Start",
    "datasource": "PBFA97CFB590B2093",
    "gridPos": {
     "h": 8,
@@ -1426,8 +1426,8 @@
    },
    "targets": [
     {
-     "expr": "sum by(requested_model) (increase(litellm_spend_metric_total{api_provider=\"openrouter\"}[24h]))",
-     "legendFormat": "{{requested_model}}",
+     "expr": "sum by(role) (llm_routing_reported_openrouter_usd_total)",
+     "legendFormat": "{{role}}",
      "refId": "A",
      "instant": true
     }
@@ -1447,7 +1447,7 @@
      "values": false
     }
    },
-   "description": "Native LiteLLM-Kosten für OpenRouter nach angefordertem Modell. Bei fehlender Usage, etwa nach Verbindungsabbruch, bleibt OpenRouter Activity maßgeblich."
+   "description": "Von OpenRouter gemeldete Kosten verwalteter Routen. Der Zähler beginnt nach einem Gateway-Neustart bei null. Bei fehlender Usage, etwa nach Verbindungsabbruch, bleibt OpenRouter Activity maßgeblich."
   },
   {
    "id": 209,
@@ -1617,7 +1617,7 @@
   {
    "id": 214,
    "type": "timeseries",
-   "title": "OpenRouter-Kosten benannter API-Schlüssel",
+   "title": "Gemeldete OpenRouter-Kosten pro Stunde",
    "datasource": "PBFA97CFB590B2093",
    "gridPos": {
     "h": 8,
@@ -1627,8 +1627,8 @@
    },
    "targets": [
     {
-     "expr": "sum by(api_key_alias) (increase(litellm_spend_metric_total{api_provider=\"openrouter\",api_key_alias!~\"^(|None|unknown)$\",model_id=~\"routing:.*\"}[1h]))",
-     "legendFormat": "{{api_key_alias}}",
+     "expr": "sum by(role) (increase(llm_routing_reported_openrouter_usd_total[1h]))",
+     "legendFormat": "{{role}}",
      "refId": "A"
     }
    ],
