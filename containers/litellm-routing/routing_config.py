@@ -32,6 +32,8 @@ def read_config(path=CONFIG_PATH):
         require(alias.startswith(CODEX_PREFIX), f"Invalid Codex alias: {alias}")
         require(type(item["available"]) is bool and type(item["manual_only"]) is bool,
                 f"Invalid Codex flags: {alias}")
+        parallel = item.setdefault("max_parallel_requests", config["codex_parallel"])
+        require(type(parallel) is int and parallel > 0, f"Invalid Codex parallel request limit: {alias}")
     require(isinstance(config["paid_models"], list)
             and all(isinstance(alias, str) and alias.startswith(PAID_PREFIX) for alias in config["paid_models"]),
             "Invalid managed OpenRouter aliases")

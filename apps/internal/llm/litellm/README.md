@@ -259,7 +259,8 @@ try:
         if not all(state.get(key) for key in (\"access_token\", \"refresh_token\", \"id_token\")):
             raise ValueError
         pending.chmod(0o600)
-        pending.replace(target)
+        with Authenticator(auth_file=str(target)).auth_state_lock():
+            pending.replace(target)
 except Exception:
     raise SystemExit(\"Device authorization or auth-state save failed.\") from None
 print(\"ChatGPT OAuth state saved.\")
@@ -282,15 +283,14 @@ owned by UID/GID `65532:65532` with mode `0700`. The process starts with umask
 labels. The regular Longhorn backup jobs use explicit volume assignment and
 have no default group. If the PVC is lost, repeat device authorization.
 
-LiteLLM 1.111.0 refreshes on demand starting 60 seconds before expiry. Its
-authenticator reads and directly overwrites the JSON without a file lock or
-atomic replacement. A single replica and `Recreate` avoid overlap during
-Deployment rollouts, and the route sets `max_parallel_requests: 1` and
-`num_retries: 0` to limit overlapping routed attempts per proxy process.
-This limiter covers router attempts, so other processes, direct calls to the
-authenticator and out-of-band provider access can still race. Keep the PVC
-dedicated to this gateway and quiesce consumers during reauthentication.
-Treat a missing, invalid or rejected state as a signal to reauthenticate.
+The routing gateway image patches the pinned LiteLLM 1.111.0 authenticator.
+It refreshes on demand starting 60 seconds before expiry. The gateway locks
+`auth.json.lock` and re-reads `auth.json` before refreshing. It writes the new
+state to a private temporary file and atomically replaces `auth.json`. Valid
+tokens can be read concurrently. The lock is released before inference.
+Keep the PVC dedicated to this gateway and quiesce consumers during
+reauthentication. Treat a missing, invalid or rejected state as a signal to
+reauthenticate.
 
 ### Responses smoke tests
 

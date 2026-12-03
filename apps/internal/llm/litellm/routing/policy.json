@@ -7,15 +7,15 @@
   "max_request_bytes": 2097152,
   "max_output_tokens": 64000,
   "default_output_tokens": 16384,
-  "codex_parallel": 1,
+  "codex_parallel": 4,
   "codex_requests_per_minute": 35,
   "codex_token_units_per_hour": 42000000,
   "global_microusd_per_day": 15000000,
   "codex_models": {
-    "external/codex/gpt-6.2-sol": {"available": true, "manual_only": false},
-    "external/codex/gpt-6.1-terra": {"available": true, "manual_only": false},
-    "external/codex/gpt-6-luna": {"available": true, "manual_only": false},
-    "external/codex/gpt-6.2-astra": {"available": true, "manual_only": true}
+    "external/codex/gpt-6.2-sol": {"available": true, "manual_only": false, "max_parallel_requests": 1},
+    "external/codex/gpt-6.1-terra": {"available": true, "manual_only": false, "max_parallel_requests": 2},
+    "external/codex/gpt-6-luna": {"available": true, "manual_only": false, "max_parallel_requests": 3},
+    "external/codex/gpt-6.2-astra": {"available": true, "manual_only": true, "max_parallel_requests": 1}
   },
   "paid_models": [
     "external/openrouter/glm-5.3",

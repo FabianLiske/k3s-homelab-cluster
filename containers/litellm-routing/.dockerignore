@@ -1,2 +1,3 @@
 *
 !*.py
+!chatgpt-auth-refresh.patch

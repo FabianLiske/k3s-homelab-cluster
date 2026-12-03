@@ -1,22 +1,27 @@
 """Exercise the packaged callback on native virtual keys and PostgreSQL."""
+import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.client
 import json
 from os import environ
 from pathlib import Path
+from queue import Queue
 import subprocess
 import tempfile
 import threading
 import time
 import urllib.error
+from unittest.mock import patch
 from uuid import uuid4
 
+import httpx
 import psycopg
 from psycopg.types.json import Jsonb
 import yaml
 
 from probe import ARRIVALS, MASTER, Upstream, ThreadingHTTPServer, request
+from litellm.llms.chatgpt.authenticator import Authenticator
 from routing_config import deployment_id, read_config
 
 ROLE = "agent/supervisor"
@@ -39,8 +44,16 @@ ROLES = (
 
 
 class WireProbe(Upstream):
+    holding = Queue()
+    release = threading.Event()
+
     def codex(self, data, tools):
         WIRE.append(data)
+        if "probe-hold-codex" in json.dumps(data["input"]):
+            self.holding.put(data["model"])
+            if not self.release.wait(timeout=20):
+                self.send_error(504)
+                return
         super().codex(data, tools)
 
     def paid(self, data, tools):
@@ -53,6 +66,43 @@ class WireProbe(Upstream):
             if isinstance(item, dict) and item.get("id") == "chatcmpl-mock":
                 item["id"] = response_id
         super().send(body, stream)
+
+
+def check_oauth_refresh():
+    claims = base64.urlsafe_b64encode(json.dumps({"exp": int(time.time()) + 600}).encode()).decode().rstrip("=")
+    access_token = f"e30.{claims}.fixture"
+    seen = []
+
+    def refresh(url, **kwargs):
+        seen.append(kwargs["json"]["refresh_token"])
+        time.sleep(0.1)
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "access_token": access_token, "id_token": "fixture",
+            "refresh_token": "rotated-fixture-refresh",
+        })
+
+    with tempfile.TemporaryDirectory() as work:
+        auth = Path(work) / "auth.json"
+        auth.write_text(json.dumps({"access_token": "expired-fixture", "refresh_token": "fixture-refresh",
+                                    "account_id": "fixture-account", "expires_at": 1}))
+        before = auth.stat().st_ino
+        barrier = threading.Barrier(8)
+
+        def acquire(_):
+            barrier.wait(timeout=10)
+            return Authenticator(auth_file=str(auth)).get_access_token()
+
+        with patch("litellm.llms.chatgpt.authenticator.get_httpx_client") as client:
+            client.return_value.post.side_effect = refresh
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = list(pool.map(acquire, range(8)))
+
+        assert results == [access_token] * 8 and seen == ["fixture-refresh"], len(seen)
+        stored = json.loads(auth.read_text())
+        assert stored["refresh_token"] == "rotated-fixture-refresh"
+        assert stored["account_id"] == "fixture-account"
+        assert auth.stat().st_ino != before and auth.stat().st_mode & 0o777 == 0o600
+    print("PASS eight simultaneous token reads performed one refresh and atomically saved the rotated token", flush=True)
 
 
 def set_quota(used=10, *, weekly=15, age=0, status="ok"):
@@ -158,6 +208,43 @@ def check_continuation_after_idle(key, other_key):
     print("PASS 58-minute-old continuation stays on its provider and text affinity expires", flush=True)
 
 
+def check_codex_parallelism(key):
+    terra = "external/codex/gpt-6.1-terra"
+    luna = "external/codex/gpt-6-luna"
+    payload = {**RESPONSES, "input": "probe-hold-codex"}
+    set_quota()
+
+    def blocked(alias, reason):
+        status, response = request("/v1/responses", {"model": alias, **RESPONSES}, key, session=uuid4().hex)
+        assert status == 429 and f"llm_routing:{reason}" in response, (alias, status, response)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        def start(alias, model):
+            pending = pool.submit(request, "/v1/responses", {"model": alias, **payload},
+                                  key, session=uuid4().hex)
+            assert WireProbe.holding.get(timeout=8) == model
+            return pending
+
+        for scenario in ("sol-and-terra", "luna"):
+            WireProbe.release.clear()
+            try:
+                if scenario == "sol-and-terra":
+                    calls = [start(ROLE, "gpt-6.2-sol")]
+                    blocked(CODEX, "codex_model_concurrency")
+                    calls.extend([start("agent/coder", "gpt-6.1-terra"), start(terra, "gpt-6.1-terra")])
+                    blocked(terra, "codex_model_concurrency")
+                    calls.append(start("agent/worker", "gpt-6-luna"))
+                else:
+                    calls = [start(alias, "gpt-6-luna") for alias in ("agent/worker", "agent/lightweight", luna)]
+                    blocked(luna, "codex_model_concurrency")
+                    calls.append(start(terra, "gpt-6.1-terra"))
+                blocked(ASTRA, "codex_concurrency")
+            finally:
+                WireProbe.release.set()
+            assert all(pending.result()[0] == 200 for pending in calls)
+    print("PASS shared model caps across direct and agent aliases and four-request account limit", flush=True)
+
+
 def checks():
     keys = []
     roles = [role for role, *_ in ROLES]
@@ -255,6 +342,7 @@ def checks():
     assert len({row[2] for row in result}) == 4 and len({row[3] for row in result if row[3]}) > 2, result
     print(f"PASS durable admissions={len(result)} separate consumers=4", flush=True)
     check_continuation_after_idle(key, keys[1])
+    check_codex_parallelism(key)
     set_quota()
     ARRIVALS.clear()
     conn = http.client.HTTPConnection("127.0.0.1", 18400, timeout=15)
@@ -272,9 +360,9 @@ def checks():
         raise AssertionError("first Codex delta missing")
     conn.close()
     assert [entry[0] for entry in ARRIVALS] == ["codex"], ARRIVALS
-    invoke(key, ASTRA, "responses", RESPONSES, 429, session="abort-other-model")
+    invoke(key, CODEX, "responses", RESPONSES, 429, session="abort-other-alias")
     assert rows()[-1][-2] != "completed", rows()[-1]
-    print("PASS aborted Codex stream retained one account-wide slot without another dispatch", flush=True)
+    print("PASS aborted Codex stream retained its Sol slot across aliases", flush=True)
     return key, low
 
 
@@ -291,7 +379,9 @@ def wait_for_gateway(gateway):
 
 
 def main():
+    check_oauth_refresh()
     config = read_config(Path("/manifests/routing/policy.json"))
+    config["codex_requests_per_minute"] = 100
     for role in config["roles"].values():
         role["active"] = True
     config["profiles"]["fixture"] = {**config["profiles"]["default"], "requests_per_minute": 2}
@@ -333,7 +423,7 @@ def main():
                 gateway = subprocess.Popen(command, env=env, stdout=handle, stderr=subprocess.STDOUT)
                 wait_for_gateway(gateway)
                 invoke(low, ROLE, "chat/completions", CHAT, 429, session="limited")
-                invoke(key, ASTRA, "responses", RESPONSES, 429, session="restart-active-slot")
+                invoke(key, CODEX, "responses", RESPONSES, 429, session="restart-active-slot")
                 print("PASS gateway restart preserved native keys, rate counters and ambiguous Codex reservation", flush=True)
             except Exception:
                 print(log.read_text()[-16000:])

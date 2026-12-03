@@ -1,0 +1,127 @@
+--- authenticator.py
++++ authenticator.py
+@@ -1,8 +1,12 @@
+ import json
+ import os
+ import time
+-from collections.abc import Mapping
++from collections.abc import Iterator, Mapping
++from contextlib import contextmanager, suppress
++from fcntl import LOCK_EX, flock
+ from functools import lru_cache
++from pathlib import Path
++from tempfile import NamedTemporaryFile
+ from typing import TYPE_CHECKING, Final
+
+ import httpx
+@@ -94,16 +98,21 @@
+         return os.getenv("CHATGPT_API_BASE") or os.getenv("OPENAI_CHATGPT_API_BASE") or CHATGPT_API_BASE
+
+     def get_access_token(self) -> str:
+-        auth_data: Final = self._read_auth_file()
+-        if auth_data:
+-            access_token: Final = _optional_str(auth_data.get("access_token"))
+-            if access_token and not self._is_token_expired(auth_data, access_token):
++        auth_data = self._read_auth_file()
++        access_token = self._valid_access_token(auth_data)
++        if access_token:
++            return access_token
++
++        with self.auth_state_lock():
++            # Another request may have refreshed while this request waited for the lock.
++            auth_data = self._read_auth_file()
++            access_token = self._valid_access_token(auth_data)
++            if access_token:
+                 return access_token
+-            refresh_token: Final = _optional_str(auth_data.get("refresh_token"))
++            refresh_token = _optional_str(auth_data.get("refresh_token")) if auth_data else None
+             if refresh_token:
+                 try:
+-                    refreshed: Final = self._refresh_tokens(refresh_token)
+-                    return refreshed["access_token"]
++                    return self._refresh_tokens(refresh_token)["access_token"]
+                 except RefreshAccessTokenError as exc:
+                     verbose_logger.warning("ChatGPT refresh token failed, re-login required: %s", exc)
+
+@@ -129,12 +138,9 @@
+         return tokens["access_token"]
+
+     def get_account_id(self, access_token: str | None = None) -> str | None:
+-        return self._account_id(access_token, persist_derived=True)
++        return self.read_account_id(access_token)
+
+     def read_account_id(self, access_token: str | None = None) -> str | None:
+-        return self._account_id(access_token, persist_derived=False)
+-
+-    def _account_id(self, access_token: str | None, persist_derived: bool) -> str | None:
+         auth_data: Final = self._read_auth_file()
+         if access_token and (not auth_data or auth_data.get("access_token") != access_token):
+             return extract_chatgpt_account_id(access_token)
+@@ -145,15 +151,23 @@
+             return account_id
+         id_token: Final = auth_data.get("id_token")
+         saved_access_token: Final = auth_data.get("access_token")
+-        derived: Final = extract_chatgpt_account_id(_optional_str(id_token or saved_access_token))
+-        if derived and persist_derived:
+-            self._write_auth_file({**auth_data, "account_id": derived})
+-        return derived
++        return extract_chatgpt_account_id(_optional_str(id_token or saved_access_token))
+
+     def _ensure_token_dir(self) -> None:
+         if not os.path.exists(self.token_dir):
+             os.makedirs(self.token_dir, exist_ok=True)
+
++    @contextmanager
++    def auth_state_lock(self) -> Iterator[None]:
++        try:
++            self._ensure_token_dir()
++            fd = os.open(f"{self.auth_file}.lock", os.O_CREAT | os.O_RDWR, 0o600)
++            with os.fdopen(fd, "r+") as handle:
++                flock(handle.fileno(), LOCK_EX)
++                yield
++        except OSError as exc:
++            raise GetAccessTokenError(message="Could not lock ChatGPT auth state", status_code=503) from exc
++
+     def _read_auth_file(self) -> JsonObject | None:
+         try:
+             with open(self.auth_file, "r") as f:
+@@ -165,20 +179,34 @@
+             return None
+
+     def _write_auth_file(self, data: JsonObject) -> None:
++        temporary: Path | None = None
+         try:
+             self._ensure_token_dir()
+-            with open(self.auth_file, "w") as f:
+-                json.dump(data, f)
++            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.token_dir, delete=False) as handle:
++                temporary = Path(handle.name)
++                json.dump(data, handle)
++                handle.flush()
++                os.fsync(handle.fileno())
++            temporary.replace(self.auth_file)
+         except OSError as exc:
+-            verbose_logger.error("Failed to write ChatGPT auth file: %s", exc)
++            raise GetAccessTokenError(message="Could not save ChatGPT auth state", status_code=503) from exc
++        finally:
++            if temporary is not None:
++                with suppress(OSError):
++                    temporary.unlink(missing_ok=True)
++
++    def _valid_access_token(self, auth_data: JsonObject | None) -> str | None:
++        if auth_data:
++            access_token = _optional_str(auth_data.get("access_token"))
++            if access_token and not self._is_token_expired(auth_data, access_token):
++                return access_token
++        return None
+
+     def _is_token_expired(self, auth_data: JsonObject, access_token: str) -> bool:
+         stored_expires_at: Final = auth_data.get("expires_at")
+         if isinstance(stored_expires_at, (int, float)):
+             return time.time() >= float(stored_expires_at) - TOKEN_EXPIRY_SKEW_SECONDS
+         derived_expires_at: Final = self._get_expires_at(access_token)
+-        if derived_expires_at:
+-            self._write_auth_file({**auth_data, "expires_at": derived_expires_at})
+         if derived_expires_at is None:
+             return True
+         return time.time() >= float(derived_expires_at) - TOKEN_EXPIRY_SKEW_SECONDS

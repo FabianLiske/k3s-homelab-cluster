@@ -17,6 +17,7 @@ docker exec -e ROUTING_GATEWAY_PASSWORD=fixture-gateway -e ROUTING_COLLECTOR_PAS
     psql -v ON_ERROR_STOP=1 -U probe -d probe -f /schema/bootstrap.sql >/dev/null
 docker run --rm --pull never --network "container:$db" \
     --env DATABASE_URL=postgresql://probe:fixture-only@127.0.0.1:5432/probe \
+    --env LITELLM_LOCAL_MODEL_COST_MAP=True \
     --env ROUTING_DB_HOST=127.0.0.1 --env ROUTING_DB_PASSWORD=fixture-gateway \
     --mount "type=bind,src=$root/containers/litellm-routing/native_test.py,dst=/test/native_test.py,readonly" \
     --mount "type=bind,src=$root/experiments/llm-routing/probe.py,dst=/test/probe.py,readonly" \

@@ -9,6 +9,8 @@ from uuid import uuid4
 import psycopg
 from psycopg.rows import dict_row
 
+from routing_config import deployment_id
+
 LOCK_ID = 63795014510493
 QUOTA_WINDOWS = {"300": 18_000, "10080": 604_800}
 
@@ -136,7 +138,7 @@ def limits(config, used, session, tokens, cost):
     return tuple(warnings)
 
 
-async def codex_denial(cur, start, config, candidate, expected, tokens):
+async def codex_denial(cur, start, config, candidate, role, expected, tokens):
     await cur.execute("SELECT observation FROM llm_routing.quota WHERE name = 'subscription'")
     sample = await cur.fetchone()
     if not sample:
@@ -146,19 +148,28 @@ async def codex_denial(cur, start, config, candidate, expected, tokens):
                           weekly_threshold=candidate.weekly_threshold)
     if reason:
         return reason
+    pair = config["roles"].get(role)
+    model_alias = pair["codex"] if pair else role
+    model_deployments = [deployment_id(model_alias, "codex")]
+    model_deployments.extend(deployment_id(alias, "codex") for alias, mapping in config["roles"].items()
+                             if mapping["codex"] == model_alias)
     await cur.execute(
         """SELECT count(*) FILTER (WHERE lease_until > %s AND outcome IS DISTINCT FROM 'completed') AS pending,
+                  count(*) FILTER (WHERE lease_until > %s AND outcome IS DISTINCT FROM 'completed'
+                                    AND deployment = ANY(%s)) AS model_pending,
                   count(*) FILTER (WHERE admitted_at >= %s - interval '1 minute') AS rpm,
                   coalesce(sum(greatest(token_units,actual_tokens)) FILTER (WHERE admitted_at >= %s - interval '1 hour'),0) AS units,
                   coalesce(bool_or(outcome = 'failed' AND settled_at > %s - make_interval(secs => %s)),false) AS cooling
            FROM llm_routing.attempt WHERE provider = 'codex' AND (admitted_at >= %s - interval '1 hour' OR lease_until > %s)""",
-        (start, start, start, start, config["provider_cooldown_seconds"], start, start),
+        (start, start, model_deployments, start, start, start, config["provider_cooldown_seconds"], start, start),
     )
     account = await cur.fetchone()
     if account["cooling"]:
         return "codex_cooldown"
     if account["pending"] >= config["codex_parallel"]:
         return "codex_concurrency"
+    if account["model_pending"] >= config["codex_models"][model_alias]["max_parallel_requests"]:
+        return "codex_model_concurrency"
     if account["rpm"] >= config["codex_requests_per_minute"] or account["units"] + tokens > config["codex_token_units_per_hour"]:
         return "codex_rate"
     return None
@@ -200,7 +211,7 @@ async def reserve(config, candidates, consumer, session, role, profile, expected
         for candidate in candidates:
             cost = 0
             if candidate.provider == "codex":
-                denied = await codex_denial(cur, start, config, candidate, expected, tokens)
+                denied = await codex_denial(cur, start, config, candidate, role, expected, tokens)
                 if denied:
                     reason = denied
                     continue
