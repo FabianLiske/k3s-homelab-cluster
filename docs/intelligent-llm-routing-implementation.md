@@ -1,10 +1,12 @@
 # Implementation plan for intelligent LLM routing
 
+The [operations runbook](intelligent-llm-routing-operations.md) describes the production implementation and its current model catalog. This document retains the design and validation history.
+
 See the [architecture and research](intelligent-llm-routing.md) for the observed deployment, source evidence and decision rationale. Names and values below specify a proposed contract. They are illustrative settings for the pilot, expressed separately from LiteLLM's configuration.
 
-## Validation update and implementation order
+## Production rollout order
 
-The [technical validation](intelligent-llm-routing-validation.md) establishes the selection contract, native key and route restrictions, and live shared quota observation on the current Plus account. Start the next phase with a paid-only worker pilot alongside existing native budgets and limits. Verify the packaged image and add durable reservations when the request boundary and failure settlement are understood. Reuse the existing PostgreSQL instance for sanitized quota snapshots and test staged collector operation before enabling dynamic Codex routing. The full MVP below remains the target after these prerequisites.
+The packaged implementation has passed the isolated gateway and collector checks in the [validation report](intelligent-llm-routing-validation.md). Publish the audited images, then reconcile the additive collector, quota database and monitoring stage. Verify the isolated session on its PVC and a fresh account-bound snapshot before switching the gateway. The initial Codex pilot covers `agent/supervisor`. The other functional aliases retain their configured OpenRouter routes while the exact requested Codex models remain absent from the account catalog. See the [operations runbook](intelligent-llm-routing-operations.md) for active defaults and rollback.
 
 ## MVP boundary
 

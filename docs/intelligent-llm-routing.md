@@ -1,5 +1,7 @@
 # Intelligent LLM routing and usage protection
 
+The [operations runbook](intelligent-llm-routing-operations.md) describes the production implementation and its current model catalog. This document retains the design and validation history.
+
 Design for the homelab LiteLLM gateway, researched 2026-12-03. See the [implementation plan](intelligent-llm-routing-implementation.md) for the policy contract, state model, tests and rollout gates.
 
 ## Validation update
