@@ -1,0 +1,229 @@
+"""PostgreSQL admission and persistent usage limits for the gateway."""
+import hashlib
+import hmac
+import math
+import os
+from dataclasses import dataclass
+from uuid import uuid4
+
+import psycopg
+from psycopg.rows import dict_row
+
+LOCK_ID = 63795014510493
+QUOTA_WINDOWS = {"300": 18_000, "10080": 604_800}
+
+
+class Denied(Exception):
+    def __init__(self, reason, status=429):
+        super().__init__(reason)
+        self.reason = reason
+        self.status = status
+
+
+@dataclass(frozen=True)
+class Candidate:
+    id: str
+    model: str
+    provider: str
+    threshold: float
+    price: dict | None = None
+
+
+@dataclass
+class Admission:
+    id: object
+    candidate: Candidate
+    reason: str
+    role: str
+    profile: str
+    tokens: int
+    output_limit: int
+    warnings: tuple
+    gated: bool = False
+
+
+def connect(role, *, row_factory=dict_row):
+    return psycopg.AsyncConnection.connect(
+        host=os.environ.get("ROUTING_DB_HOST", "litellm-postgresql"),
+        port=os.environ.get("ROUTING_DB_PORT", "5432"),
+        dbname=os.environ.get("ROUTING_DB_NAME", "litellm_routing"),
+        user=f"llm_routing_{role}", password=os.environ["ROUTING_DB_PASSWORD"],
+        connect_timeout=3, options="-c statement_timeout=2500 -c lock_timeout=1500",
+        row_factory=row_factory,
+    )
+
+
+def scope(secret, domain, value):
+    return hmac.new(secret.encode(), f"{domain}\0{value}".encode(), hashlib.sha256).hexdigest()
+
+
+def quota_denial(observation, now, expected, threshold, max_age):
+    try:
+        if observation["status"] != "ok":
+            return "quota_unavailable"
+        if not expected or any(observation[name] != expected for name in ("workspace_fingerprint", "account_fingerprint")):
+            return "quota_binding"
+        age = now - observation["observed_at"]
+        if age >= max_age:
+            return "quota_stale"
+        if age < -5:
+            return "quota_invalid"
+        bucket = observation["buckets"]["codex"]
+        if bucket["blocked"] is True:
+            return "quota_blocked"
+        if bucket["blocked"] is not False:
+            return "quota_invalid"
+        for duration, seconds in QUOTA_WINDOWS.items():
+            entry = bucket["windows"][duration]
+            use, reset = entry["used_percent"], entry["resets_at"]
+            if (type(use) not in (int, float) or not 0 <= use <= 100
+                    or type(reset) is not int or reset > observation["observed_at"] + seconds + 60):
+                return "quota_invalid"
+            if reset <= now:
+                return "quota_reset_pending"
+        for duration, reason in (("300", "quota_five_hour"), ("10080", "quota_weekly")):
+            if bucket["windows"][duration]["used_percent"] >= threshold:
+                return reason
+    except (KeyError, TypeError, OverflowError):
+        return "quota_invalid"
+    return None
+
+
+async def usage(db, consumer, session, start):
+    async with db.cursor() as cur:
+        await cur.execute(
+            """SELECT count(*) FILTER (WHERE admitted_at >= %s - interval '1 minute') AS requests_per_minute,
+                      count(*) FILTER (WHERE admitted_at >= %s - interval '1 hour') AS requests_per_hour,
+                      coalesce(sum(greatest(token_units,actual_tokens)) FILTER
+                        (WHERE admitted_at >= %s - interval '1 minute'), 0) AS token_units_per_minute,
+                      coalesce(sum(greatest(token_units,actual_tokens)) FILTER
+                        (WHERE admitted_at >= %s - interval '1 hour'), 0) AS token_units_per_hour,
+                      coalesce(sum(greatest(reserved_microusd,actual_microusd)), 0) AS microusd_per_day,
+                      count(*) FILTER (WHERE session = %s) AS session_requests,
+                      coalesce(sum(greatest(token_units,actual_tokens)) FILTER (WHERE session = %s), 0) AS session_token_units,
+                      coalesce(sum(greatest(reserved_microusd,actual_microusd)) FILTER (WHERE session = %s), 0) AS session_microusd
+               FROM llm_routing.attempt WHERE consumer = %s AND admitted_at >= %s - interval '1 day'""",
+            (start, start, start, start, session, session, session, consumer, start),
+        )
+        return await cur.fetchone()
+
+
+def limits(config, used, session, tokens, cost):
+    warnings = []
+    increments = {"requests_per_minute": 1, "requests_per_hour": 1,
+                  "token_units_per_minute": tokens, "token_units_per_hour": tokens,
+                  "microusd_per_day": cost}
+    if session:
+        increments.update(session_requests=1, session_token_units=tokens, session_microusd=cost)
+    for key, increment in increments.items():
+        # A paid ceiling must not block subscription-based requests.
+        if key in {"microusd_per_day", "session_microusd"} and not cost:
+            continue
+        total = used[key] + increment
+        if total > config[key]:
+            raise Denied(key)
+        if total >= config[key] * config["warning_fraction"]:
+            warnings.append(key)
+    return tuple(warnings)
+
+
+async def codex_denial(cur, start, config, candidate, expected, tokens):
+    await cur.execute("SELECT observation FROM llm_routing.quota WHERE name = 'subscription'")
+    sample = await cur.fetchone()
+    if not sample:
+        return "quota_unavailable"
+    reason = quota_denial(sample["observation"], start.timestamp(), expected,
+                          candidate.threshold, config["stale_seconds"])
+    if reason:
+        return reason
+    await cur.execute(
+        """SELECT count(*) FILTER (WHERE lease_until > %s AND outcome IS DISTINCT FROM 'completed') AS pending,
+                  count(*) FILTER (WHERE admitted_at >= %s - interval '1 minute') AS rpm,
+                  coalesce(sum(greatest(token_units,actual_tokens)),0) AS units,
+                  coalesce(bool_or(outcome = 'failed' AND settled_at > %s - make_interval(secs => %s)),false) AS cooling
+           FROM llm_routing.attempt WHERE provider = 'codex' AND admitted_at >= %s - interval '1 hour'""",
+        (start, start, start, config["provider_cooldown_seconds"], start),
+    )
+    account = await cur.fetchone()
+    if account["cooling"]:
+        return "codex_cooldown"
+    if account["pending"] >= config["codex_parallel"]:
+        return "codex_concurrency"
+    if account["rpm"] >= config["codex_requests_per_minute"] or account["units"] + tokens > config["codex_token_units_per_hour"]:
+        return "codex_rate"
+    return None
+
+
+async def reserve(config, candidates, consumer, session, role, profile, expected, input_units, output_limit, reason, needs_pin):
+    request_id = uuid4()
+    tokens = input_units + output_limit
+    async with await connect("gateway") as db, db.cursor() as cur:
+        await cur.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_ID,))
+        await cur.execute("SELECT clock_timestamp() AS ts")
+        start = (await cur.fetchone())["ts"]
+        used = await usage(db, consumer, session, start)
+        if session and (len(candidates) > 1 or needs_pin):
+            await cur.execute(
+                """SELECT deployment FROM llm_routing.attempt
+                   WHERE consumer = %s AND session = %s AND role = %s AND outcome = 'completed'
+                     AND admitted_at > %s - make_interval(secs => %s)
+                   ORDER BY admitted_at DESC LIMIT 1""",
+                (consumer, session, role, start, config["session_idle_seconds"]),
+            )
+            pin = await cur.fetchone()
+            if needs_pin:
+                if not pin:
+                    raise Denied("continuation_session_required", 409)
+                candidates = [candidate for candidate in candidates if candidate.id == pin["deployment"]]
+                if not candidates:
+                    raise Denied("continuation_provider_unavailable", 409)
+            elif pin and pin["deployment"] == candidates[-1].id:
+                candidates.reverse()
+                reason = "session_affinity"
+        elif needs_pin:
+            raise Denied("continuation_session_required", 409)
+        for candidate in candidates:
+            cost = 0
+            if candidate.provider == "codex":
+                denied = await codex_denial(cur, start, config, candidate, expected, tokens)
+                if denied:
+                    reason = denied
+                    continue
+            else:
+                cost = math.ceil(input_units * candidate.price["prompt"] + output_limit * candidate.price["completion"])
+                await cur.execute(
+                    """SELECT coalesce(sum(greatest(reserved_microusd,actual_microusd)),0) AS spend
+                       FROM llm_routing.attempt WHERE provider = 'openrouter' AND admitted_at >= %s - interval '1 day'""",
+                    (start,),
+                )
+                if (await cur.fetchone())["spend"] + cost > config["global_microusd_per_day"]:
+                    if reason == "session_affinity":
+                        reason = "paid_limit_return_to_codex"
+                        continue
+                    raise Denied("global_microusd_per_day")
+            try:
+                warnings = limits(config["profiles"][profile], used, session, tokens, cost)
+            except Denied as exc:
+                if reason == "session_affinity" and "microusd" in exc.reason:
+                    reason = "paid_limit_return_to_codex"
+                    continue
+                raise
+            await cur.execute(
+                """INSERT INTO llm_routing.attempt
+                   (id, admitted_at, lease_until, consumer, session, role, deployment, provider, token_units, reserved_microusd)
+                   VALUES (%s, %s, %s + make_interval(secs => %s), %s, %s, %s, %s, %s, %s, %s)""",
+                (request_id, start, start, config["lease_seconds"], consumer, session, role, candidate.id,
+                 candidate.provider, tokens, cost),
+            )
+            return Admission(request_id, candidate, reason, role, profile, tokens, output_limit, warnings)
+    raise Denied(reason, 503 if reason in {"quota_unavailable", "quota_invalid", "quota_stale", "quota_binding", "provider_unavailable"} else 429)
+
+
+async def settle(admission, outcome, tokens=None, cost=None):
+    async with await connect("gateway") as db:
+        return await db.execute(
+            """UPDATE llm_routing.attempt SET outcome = %s, settled_at = clock_timestamp(),
+                      actual_tokens = %s, actual_microusd = %s
+               WHERE id = %s AND outcome IS NULL""",
+            (outcome, tokens, cost, admission.id),
+        )
