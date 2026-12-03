@@ -4,6 +4,10 @@ The [operations runbook](intelligent-llm-routing-operations.md) describes the pr
 
 The prototypes run off-cluster and are outside the Kustomize trees. The production gateway was queried only for the running image. Its ready pod reported the same digest used by the local harness, `ghcr.io/berriai/litellm@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46` (v1.111.0). The routing harness ran on loopback with no external network and mounted no production credentials. Separately, a live account check used one short authorized inference through the existing gateway and the collector’s independently authorized session. The production deployment and its OAuth store were neither inspected for credentials nor modified. [Reproduction commands](../experiments/llm-routing/README.md).
 
+## Terra and Luna catalog correction
+
+The account-bound Codex endpoint completed a short Responses request for each corrected ID and returned `gpt-6.1-terra` and `gpt-6-luna` respectively. The generated aliases give Terra to `agent/coder` and Luna to `agent/worker` and `agent/lightweight`. The isolated gateway test checks each exact primary ID and each original OpenRouter fallback at its configured quota threshold.
+
 ## Production verification on 2026-12-03
 
 Flux reconciled the collector, quota database and monitoring stage at `5c8deab` and the supervisor gateway pilot at `ba94bdb`. Both images were published by GitHub Actions and pulled by digest. The collector published both real quota windows and recovered after pod replacement with its isolated OAuth session on the existing PVC. The new gateway kept the existing service and inference OAuth PVC. Its catalog contained all 14 baseline aliases plus Astra and returned 61 tools across the five baseline MCP integrations.

@@ -7,12 +7,12 @@ The production implementation uses the existing LiteLLM service, OAuth inference
 | Alias | Codex OAuth target | OpenRouter target | Threshold in either quota window |
 | --- | --- | --- | ---: |
 | `agent/supervisor` | `chatgpt/gpt-6.2-sol` | `z-ai/glm-5.3` | 90% |
-| `agent/coder` | `chatgpt/gpt-6.2-terra` unavailable in the verified account catalog | `deepseek/deepseek-v4.1-flash-1017` | 80% |
-| `agent/worker` | `chatgpt/gpt-6.2-luna` unavailable in the verified account catalog | `z-ai/glm-5.3-flash` | 60% |
-| `agent/lightweight` | `chatgpt/gpt-6.2-luna` unavailable in the verified account catalog | `upstage/solar-mini-4-5` | 40% |
+| `agent/coder` | `chatgpt/gpt-6.1-terra` | `deepseek/deepseek-v4.1-flash-1017` | 80% |
+| `agent/worker` | `chatgpt/gpt-6-luna` | `z-ai/glm-5.3-flash` | 60% |
+| `agent/lightweight` | `chatgpt/gpt-6-luna` | `upstage/solar-mini-4-5` | 40% |
 | `agent/decision` | Static role | `typesafe/jev-1.14` | |
 
-The authenticated App Server model list on 2026-12-03 offered `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6-luna`, among other slugs. Both GPT-6.2 entries advertised text and image inputs. The exact requested Terra and Luna entries were absent with hidden entries included. Their requested aliases are declared unavailable in policy and are omitted from model discovery. GPT-6.1 Terra and GPT-6 Luna require a separate mapping decision. Astra is available for explicit selection only. `external/supervisor` remains an explicit Sol synonym. The explicit `external/openrouter/*` names and `agent/decision` remain in the catalog.
+The authenticated Codex endpoint completed requests for the exact upstream IDs `gpt-6.1-terra` and `gpt-6-luna`. They are also available for manual selection as `external/codex/gpt-6.1-terra` and `external/codex/gpt-6-luna`. Astra is available for explicit selection only. `external/supervisor` remains an explicit Sol synonym. The explicit `external/openrouter/*` names and `agent/decision` remain in the catalog.
 
 ## Admission and fallback
 

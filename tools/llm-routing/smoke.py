@@ -52,7 +52,8 @@ def events(body):
 def gateway_checks(key, *, routed):
     request("/health/liveliness", key)
     models = {item["id"] for item in json.loads(request("/v1/models", key))["data"]}
-    expected = GATEWAY_MODELS | ({"external/codex/gpt-6.2-astra"} if routed else set())
+    codex_aliases = {"external/codex/gpt-6.2-astra", "external/codex/gpt-6.1-terra", "external/codex/gpt-6-luna"}
+    expected = GATEWAY_MODELS | codex_aliases if routed else GATEWAY_MODELS
     require(expected <= models, f"Missing baseline model aliases: {sorted(expected - models)}")
     print(f"Gateway healthy, all {len(expected)} expected model aliases present")
 

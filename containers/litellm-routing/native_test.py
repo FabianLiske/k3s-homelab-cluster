@@ -75,8 +75,10 @@ def invoke(key, model, route, payload, expected, provider=None, *, session="test
 
 def checks():
     keys = []
+    roles = [ROLE, "agent/coder", "agent/worker", "agent/lightweight"]
+    manual_models = [CODEX, ASTRA, PAID, "external/codex/gpt-6.1-terra", "external/codex/gpt-6-luna"]
     for alias in ("one", "two"):
-        status, result = request("/key/generate", {"models": [ROLE, CODEX, ASTRA, PAID, "agent/worker", "agent/coder", "agent/lightweight"], "key_alias": alias}, MASTER)
+        status, result = request("/key/generate", {"models": roles + manual_models, "key_alias": alias}, MASTER)
         assert status == 200, (status, result[:1000])
         keys.append(json.loads(result)["key"])
     key = keys[0]
@@ -105,10 +107,21 @@ def checks():
     reply = invoke(key, ROLE, "responses", {**RESPONSES, "tools": [{"type": "function", **tool}], "stream": True},
                    200, "codex", session="tools-responses")
     assert "lookup" in reply and "call_probe" in reply
-    for role, slug in (("agent/coder", "deepseek/deepseek-v4.1-flash-1017"), ("agent/worker", "z-ai/glm-5.3-flash"),
-                       ("agent/lightweight", "upstage/solar-mini-4-5")):
+    for role, primary, fallback, threshold in (
+        ("agent/coder", "gpt-6.1-terra", "deepseek/deepseek-v4.1-flash-1017", 80),
+        ("agent/worker", "gpt-6-luna", "z-ai/glm-5.3-flash", 60),
+        ("agent/lightweight", "gpt-6-luna", "upstage/solar-mini-4-5", 40),
+    ):
+        set_quota()
+        invoke(key, role, "chat/completions", CHAT, 200, "codex", session=role)
+        assert WIRE[0]["model"] == primary, WIRE
+        set_quota(threshold)
         invoke(key, role, "chat/completions", CHAT, 200, "paid", session=role)
+        assert WIRE[0]["model"] == fallback, WIRE
+    for slug in ("gpt-6.1-terra", "gpt-6-luna"):
+        invoke(key, f"external/codex/{slug}", "responses", RESPONSES, 200, "codex", session=slug)
         assert WIRE[0]["model"] == slug, WIRE
+    set_quota()
     invoke(key, ASTRA, "responses", RESPONSES, 200, "codex", session="astra")
     invoke(key, "external/supervisor", "responses", RESPONSES, 200, "codex", session="legacy")
     invoke(key, PAID, "chat/completions", CHAT, 200, "paid", session="explicit")

@@ -13,8 +13,8 @@
   "global_microusd_per_day": 15000000,
   "codex_models": {
     "external/codex/gpt-6.2-sol": {"model": "chatgpt/gpt-6.2-sol", "available": true, "manual_only": false},
-    "external/codex/gpt-6.2-terra": {"model": "chatgpt/gpt-6.2-terra", "available": false, "manual_only": false},
-    "external/codex/gpt-6.2-luna": {"model": "chatgpt/gpt-6.2-luna", "available": false, "manual_only": false},
+    "external/codex/gpt-6.1-terra": {"model": "chatgpt/gpt-6.1-terra", "available": true, "manual_only": false},
+    "external/codex/gpt-6-luna": {"model": "chatgpt/gpt-6-luna", "available": true, "manual_only": false},
     "external/codex/gpt-6.2-astra": {"model": "chatgpt/gpt-6.2-astra", "available": true, "manual_only": true}
   },
   "paid_models": {
@@ -25,9 +25,9 @@
   },
   "roles": {
     "agent/supervisor": {"codex": "external/codex/gpt-6.2-sol", "paid": "external/openrouter/glm-5.3", "threshold": 90, "active": true},
-    "agent/coder": {"codex": "external/codex/gpt-6.2-terra", "paid": "external/openrouter/deepseek-v4.1-flash-1017", "threshold": 80, "active": true},
-    "agent/worker": {"codex": "external/codex/gpt-6.2-luna", "paid": "external/openrouter/glm-5.3-flash", "threshold": 60, "active": true},
-    "agent/lightweight": {"codex": "external/codex/gpt-6.2-luna", "paid": "external/openrouter/solar-mini-4-5", "threshold": 40, "active": true}
+    "agent/coder": {"codex": "external/codex/gpt-6.1-terra", "paid": "external/openrouter/deepseek-v4.1-flash-1017", "threshold": 80, "active": true},
+    "agent/worker": {"codex": "external/codex/gpt-6-luna", "paid": "external/openrouter/glm-5.3-flash", "threshold": 60, "active": true},
+    "agent/lightweight": {"codex": "external/codex/gpt-6-luna", "paid": "external/openrouter/solar-mini-4-5", "threshold": 40, "active": true}
   },
   "profiles": {
     "default": {
