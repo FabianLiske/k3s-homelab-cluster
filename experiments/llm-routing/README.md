@@ -20,3 +20,18 @@ The collector uses the [Codex App Server protocol](https://learn.chatgpt.com/doc
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s experiments/llm-routing -v
 ```
+
+## Network-isolated LiteLLM contract probe
+
+The runner uses the deployed image digest, disables networking except for in-container loopback, and mounts only this directory read-only. The Python harness starts two mock HTTP paths and LiteLLM inside that same container. The configured models exercise the ChatGPT and OpenRouter adapters, including their cross-format translations. The harness creates a synthetic OAuth file in the container's temporary filesystem because Chat through the Codex adapter asks the authenticator for a token even when given a fixture API key. Only the fixture-auth function knows the synthetic bearer. Do not copy fixture credentials or the test auth hook into a production config.
+
+```sh
+docker pull ghcr.io/berriai/litellm@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46
+experiments/llm-routing/run-probe.sh
+LITELLM_RUST=0 experiments/llm-routing/run-probe.sh
+LITELLM_RUST=1 experiments/llm-routing/run-probe.sh
+LITELLM_RUST_FIRST=1 experiments/llm-routing/run-probe.sh
+experiments/llm-routing/run-probe.sh --negative-gate
+```
+
+The runner asserts the exact number and destination of mock dispatches per request, including zero dispatches for a bad key or opaque continuation. Negative mode deliberately feeds the router a deployment that the policy excluded and expects both API formats to fail with zero mock calls. A deployment hook invocation alone does not count as upstream dispatch. [Results and next gates](../../docs/intelligent-llm-routing-validation.md).

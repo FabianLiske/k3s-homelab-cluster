@@ -1,0 +1,25 @@
+model_list:
+  - model_name: agent/probe
+    litellm_params:
+      model: chatgpt/gpt-6.2-sol
+      api_base: http://127.0.0.1:18401/codex
+      api_key: fixture-codex-token
+      use_chat_completions_api: false
+    model_info:
+      id: probe-codex
+      mode: responses
+  - model_name: agent/probe
+    litellm_params:
+      model: openrouter/z-ai/glm-5.3
+      api_base: http://127.0.0.1:18401/paid
+      api_key: fixture-openrouter-token
+      use_chat_completions_api: true
+    model_info:
+      id: probe-paid
+      mode: chat
+router_settings:
+  num_retries: 0
+litellm_settings:
+  callbacks: [policy_hook.policy]
+general_settings:
+  custom_auth: policy_hook.fixture_auth
