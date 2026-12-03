@@ -14,6 +14,11 @@ CODEX = "probe-codex"
 PAID = "probe-paid"
 MODELS = {CODEX: "chatgpt/gpt-6.2-sol", PAID: "openrouter/z-ai/glm-5.3"}
 SNAPSHOT = Path(os.environ.get("PROBE_SNAPSHOT", "/tmp/quota.json"))
+UNSUPPORTED_OVERRIDES = {
+    "api_base", "api_key", "extra_headers", "specific_deployment",
+    "router_settings_override", "fallbacks", "context_window_fallbacks",
+    "content_policy_fallbacks", "custom_llm_provider",
+}
 admitted = ContextVar("probe_admission", default=None)
 
 
@@ -63,11 +68,15 @@ class Policy(CustomLogger):
         admitted.set(None)
         if data.get("model") != ROLE or call_type not in {"completion", "acompletion", "responses", "aresponses"}:
             raise HTTPException(403, detail="Route outside fixture")
+        original = (data.get("proxy_server_request") or {}).get("body") or {}
+        if any(data.get(field) is not None or original.get(field) is not None
+               for field in UNSUPPORTED_OVERRIDES):
+            raise HTTPException(400, detail="Fixture disallows client routing and credential overrides")
         if contains_opaque_state(data):
             raise HTTPException(409, detail="Portable context required")
         choice = target(SNAPSHOT, time.time())
         admitted.set(choice)
-        event("admitted", role=data["model"], consumer=user_api_key_dict.user_id,
+        event("admitted", role=data["model"], consumer=user_api_key_dict.key_alias or user_api_key_dict.user_id,
               session=metadata(data).get("session_id"), call_id=data.get("litellm_call_id"),
               selected=choice, call_type=call_type)
         return {**data, "disable_fallbacks": True, "num_retries": 0}
@@ -95,6 +104,10 @@ class Policy(CustomLogger):
         params = kwargs.get("litellm_params") or {}
         event("success", usage=usage.model_dump() if hasattr(usage, "model_dump") else usage,
               session=metadata(params).get("session_id"), call_id=kwargs.get("litellm_call_id"))
+
+    async def async_log_failure_event(self, kwargs, response_obj, start_time, end_time):
+        params = kwargs.get("litellm_params") or {}
+        event("failure", session=metadata(params).get("session_id"), call_id=kwargs.get("litellm_call_id"))
 
 
 policy = Policy()

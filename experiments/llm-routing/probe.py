@@ -1,7 +1,10 @@
 """Run inside the pinned container with --network none."""
 import argparse
+import http.client
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -14,6 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 KEY = "fixture-consumer-key"
+MASTER = "sk-fixture-isolated-a98eba39d13d477a95596024171929ea"
 ARRIVALS = []
 
 
@@ -52,12 +56,41 @@ class Upstream(BaseHTTPRequestHandler):
             for item in context
         )
         ARRIVALS.append((provider, self.path, tools, linked))
+        if any("probe-fail-before-stream" in json.dumps(item) for item in context):
+            self.send_error(503, "fixture unavailable")
+            return
+        faults = json.dumps(context)
+        if data.get("stream") and ("probe-interrupt-stream" in faults or "probe-client-abort" in faults):
+            self.interrupted_stream(data, provider, delayed="probe-client-abort" in faults)
+            return
         if provider == "codex" and self.path == "/codex/responses":
             self.codex(data, tools)
         elif provider == "paid" and self.path == "/paid/chat/completions":
             self.paid(data, tools)
         else:
             self.send_error(404)
+
+    def interrupted_stream(self, data, provider, delayed=False):
+        if provider == "codex":
+            chunk = event("response.output_text.delta", item_id="msg_probe",
+                          output_index=0, content_index=0, delta="partial answer")
+        else:
+            chunk = {"id": "chatcmpl-mock", "created": 1, "model": data["model"],
+                     "object": "chat.completion.chunk", "choices": [{
+                         "index": 0, "delta": {"role": "assistant", "content": "partial answer"},
+                         "finish_reason": None,
+                     }]}
+        wire = f"data: {json.dumps(chunk)}\n\n".encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(wire) + 100))
+        self.end_headers()
+        self.wfile.write(wire)
+        self.wfile.flush()
+        if delayed:
+            time.sleep(2)
+        self.close_connection = True
+        self.connection.shutdown(socket.SHUT_WR)
 
     def codex(self, data, tools):
         item = (
@@ -112,11 +145,11 @@ class Upstream(BaseHTTPRequestHandler):
                        "choices": [{"index": 0, "message": message, "finish_reason": reason}]})
 
 
-def request(route, data=None, key=KEY):
+def request(route, data=None, key=KEY, session="fixture-session", headers=None):
     req = urllib.request.Request(
         "http://127.0.0.1:18400" + route, data=json.dumps(data).encode() if data is not None else None,
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                 "X-LiteLLM-Session-Id": "fixture-session"},
+                 "X-LiteLLM-Session-Id": session, **(headers or {})},
     )
     try:
         with urllib.request.urlopen(req, timeout=30) as reply:
@@ -125,7 +158,7 @@ def request(route, data=None, key=KEY):
         return error.code, error.read().decode()
 
 
-def matrix(snapshot, negative_gate):
+def matrix(snapshot, negative_gate, key=KEY):
     def set_quota(used, age=0, weekly=20):
         now = int(time.time())
         snapshot.write_text(json.dumps({
@@ -136,7 +169,7 @@ def matrix(snapshot, negative_gate):
             }}},
         }))
 
-    def verify(path, payload, expected, provider=None, key=KEY, marker=None, continuation=False):
+    def verify(path, payload, expected, provider=None, key=key, marker=None, continuation=False):
         ARRIVALS.clear()
         code, body = request("/v1/" + path, {"model": "agent/probe", **payload}, key)
         actual = [hit[0] for hit in ARRIVALS]
@@ -195,9 +228,113 @@ def matrix(snapshot, negative_gate):
     verify("responses", {"input": [{"type": "reasoning", "encrypted_content": "opaque"}]}, 409)
 
 
+def create_native_key(name, routes, models=None):
+    status, body = request("/key/generate", {
+        "key_alias": name, "models": models or ["agent/probe"], "allowed_routes": routes,
+    }, MASTER)
+    assert status == 200, (status, body)
+    return json.loads(body)["key"]
+
+
+def native_checks(snapshot):
+    routes = ["/v1/chat/completions", "/v1/responses", "/v1/models"]
+    key = create_native_key("probe-a", routes)
+    other = create_native_key("probe-b", routes)
+    chat_only = create_native_key("probe-chat-only", ["/v1/chat/completions"])
+    other_model = create_native_key("probe-other-model", routes, ["external/probe"])
+    matrix(snapshot, False, key)
+    status, body = request("/v1/models", key=key)
+    assert status == 200 and {model["id"] for model in json.loads(body)["data"]} == {"agent/probe"}, (status, body)
+    payload = {"model": "agent/probe", "messages": [{"role": "user", "content": "hello"}]}
+    ARRIVALS.clear()
+    for path, data, token in (
+        ("/key/info", None, key),
+        ("/chat/completions", payload, key),
+        ("/v1/responses", {"model": "agent/probe", "input": "hello"}, chat_only),
+        ("/v1/embeddings", {"model": "agent/probe", "input": "hello"}, key),
+        ("/v1/chat/completions", {**payload, "model": "external/probe"}, key),
+        ("/v1/chat/completions", payload, other_model),
+    ):
+        status, response = request(path, data, token)
+        assert status in {401, 403}, (path, status, response)
+    assert not ARRIVALS, ARRIVALS
+    print("PASS native catalog, model permissions and route restrictions", flush=True)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(
+            lambda n: request("/v1/chat/completions", payload, key if n % 2 else other, session="shared-id"), range(12)
+        ))
+    assert all(status == 200 and "paid answer" in body for status, body in results), results
+    assert len(ARRIVALS) == 12 and all(a[0] == "paid" for a in ARRIVALS), ARRIVALS
+    print("PASS 12 concurrent requests across two native keys with the same supplied session ID", flush=True)
+    native_negative_checks(key, payload)
+
+
+def native_negative_checks(key, payload):
+    unsafe = []
+    for override in (
+        {"api_base": "http://127.0.0.1:18401/override"},
+        {"api_key": "client-overridden-fixture"},
+        {"extra_headers": {"Authorization": "Bearer client-overridden-fixture"}},
+        {"specific_deployment": True},
+        {"router_settings_override": {"model_group_alias": {"agent/probe": "external/probe"}}},
+        {"fallbacks": ["external/probe"]},
+    ):
+        ARRIVALS.clear()
+        status, response = request("/v1/chat/completions", {**payload, **override}, key)
+        if status not in {400, 401, 403, 422} or ARRIVALS:
+            unsafe.append((list(override), status, list(ARRIVALS)))
+    print(f"Native override regression observations: {unsafe}", flush=True)
+
+    for path in ("chat/completions", "responses"):
+        for fault in ("probe-fail-before-stream", "probe-interrupt-stream"):
+            ARRIVALS.clear()
+            data = ({"messages": [{"role": "user", "content": fault}]} if path == "chat/completions"
+                    else {"input": fault})
+            try:
+                status, response = request(f"/v1/{path}", {"model": "agent/probe", "stream": True, **data}, key, session=fault,
+                                           headers={"x-litellm-num-retries": "3"})
+            except (ConnectionError, http.client.IncompleteRead) as error:
+                status, response = 0, str(error)
+            assert [a[0] for a in ARRIVALS] == ["paid"], (path, fault, status, ARRIVALS)
+            if fault == "probe-fail-before-stream":
+                assert status >= 500, (path, fault, status, response)
+            else:
+                assert status == 0 or (status == 200 and (
+                    "partial answer" in response or "error" in response
+                ) and "response.completed" not in response), (path, fault, status, response)
+            print(f"PASS {path} {fault} status={status}", flush=True)
+    for path, data in (
+        ("chat/completions", {"messages": [{"role": "user", "content": "probe-client-abort"}]}),
+        ("responses", {"input": "probe-client-abort"}),
+    ):
+        ARRIVALS.clear()
+        conn = http.client.HTTPConnection("127.0.0.1", 18400, timeout=15)
+        try:
+            conn.request("POST", f"/v1/{path}", json.dumps({"model": "agent/probe", "stream": True, **data}),
+                         {"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                          "X-LiteLLM-Session-Id": "abort-" + path.split("/")[0]})
+            response = conn.getresponse()
+            assert response.status == 200, (path, response.status)
+            for _ in range(24):
+                line = response.readline()
+                if b"partial answer" in line:
+                    break
+                assert line, (path, "stream ended before first delta")
+            else:
+                raise AssertionError((path, "missing first delta"))
+            response.close()
+        finally:
+            conn.close()
+        time.sleep(2.5)
+        assert [a[0] for a in ARRIVALS] == ["paid"], (path, ARRIVALS)
+        print(f"PASS {path} client closed after first answer delta", flush=True)
+    assert not unsafe, unsafe
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--negative-gate", action="store_true")
+    parser.add_argument("--native", action="store_true")
     args = parser.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", 18401), Upstream)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -206,6 +343,16 @@ def main():
         log = root / "gateway.log"
         snapshot = root / "quota.json"
         config = HERE / "litellm-fixture.yaml"
+        if args.native:
+            import yaml
+
+            config = root / "config.yaml"
+            fixture = yaml.safe_load((HERE / "litellm-fixture.yaml").read_text())
+            fixture["general_settings"] = {"database_url": "os.environ/DATABASE_URL"}
+            paid = fixture["model_list"][1]
+            fixture["model_list"].append({**paid, "model_name": "external/probe",
+                                          "model_info": {**paid["model_info"], "id": "probe-other-model"}})
+            config.write_text(yaml.safe_dump(fixture))
         auth = root / "fixture-oauth"
         auth.mkdir(mode=0o700)
         (auth / "auth.json").write_text(json.dumps({
@@ -217,7 +364,7 @@ def main():
                 ["litellm", "--config", str(config), "--host", "127.0.0.1", "--port", "18400"],
                 env={**os.environ, "PYTHONPATH": str(HERE), "PROBE_SNAPSHOT": str(snapshot),
                      "CHATGPT_TOKEN_DIR": str(auth),
-                     "LITELLM_MASTER_KEY": "sk-fixture-isolated-a98eba39d13d477a95596024171929ea",
+                     "LITELLM_MASTER_KEY": MASTER,
                      "PROBE_MISROUTE": str(int(args.negative_gate)),
                      "LITELLM_LOCAL_MODEL_COST_MAP": "True"},
                 stdout=handle, stderr=subprocess.STDOUT,
@@ -234,12 +381,39 @@ def main():
                     time.sleep(1)
                 else:
                     raise RuntimeError("Gateway readiness timed out")
-                matrix(snapshot, args.negative_gate)
+                if args.native:
+                    native_checks(snapshot)
+                else:
+                    matrix(snapshot, args.negative_gate)
                 time.sleep(2)  # asynchronous success callbacks
                 events = [json.loads(line[6:]) for line in log.read_text().splitlines() if line.startswith("PROBE ")]
                 admission = [e for e in events if e["event"] == "admitted"]
                 gates = [e for e in events if e["event"] == "gate"]
                 usage = [e for e in events if e["event"] == "success"]
+                if args.native:
+                    shared = [e for e in admission if e["session"] == "shared-id"]
+                    assert len(shared) == 12 and {e["consumer"] for e in shared} == {"probe-a", "probe-b"}, shared
+                    parallel_usage = [e for e in usage if e["session"] == "shared-id"]
+                    assert len(parallel_usage) == 12 and {e["call_id"] for e in shared} == {
+                        e["call_id"] for e in parallel_usage
+                    }
+                    assert len(usage) >= 48, len(usage)
+                    expected = {
+                        "abort-chat": {"admitted": 1, "success": 1, "failure": 0},
+                        "abort-responses": {"admitted": 1, "success": 1, "failure": 0},
+                        "probe-fail-before-stream": {"admitted": 2, "success": 0, "failure": 2},
+                        "probe-interrupt-stream": {"admitted": 2, "success": 0, "failure": 2},
+                    }
+                    for session, counts in expected.items():
+                        cohort = [e for e in events if e.get("session") == session]
+                        observed = {name: sum(e["event"] == name for e in cohort) for name in counts}
+                        assert observed == counts, (session, observed)
+                        ids_in = {e["call_id"] for e in cohort if e["event"] == "admitted"}
+                        ids_out = {e["call_id"] for e in cohort if e["event"] in {"success", "failure"}}
+                        assert ids_in == ids_out and None not in ids_out, (session, ids_in, ids_out)
+                        print(f"NATIVE {session} {observed}", flush=True)
+                    print(f"NATIVE metadata admissions={len(admission)} usage={len(usage)}", flush=True)
+                    return
                 assert all(e.get("session") == "fixture-session" for e in admission + usage)
                 assert all(e["consumer"] == "fixture-consumer" and e["role"] == "agent/probe" for e in admission)
                 if args.negative_gate:

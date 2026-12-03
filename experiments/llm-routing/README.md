@@ -37,3 +37,14 @@ experiments/llm-routing/run-probe.sh --negative-gate
 ```
 
 The runner asserts the exact number and destination of mock dispatches per request, including zero dispatches for a bad key or opaque continuation. Negative mode deliberately feeds the router a deployment that the policy excluded and expects both API formats to fail with zero mock calls. A deployment hook invocation alone does not count as upstream dispatch. [Results and next gates](../../docs/intelligent-llm-routing-validation.md).
+
+## Native key and PostgreSQL probe
+
+Pull the same LiteLLM digest as above and PostgreSQL 17.12, then run the native harness.
+
+```sh
+docker pull docker.io/library/postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+experiments/llm-routing/run-native-probe.sh
+```
+
+The runner starts PostgreSQL on a network-disabled container and shares its loopback namespace with the test gateway. It publishes no ports and cleans up the disposable instances. The native run exercises real generated virtual keys, role discovery, model and route ACLs, concurrent session attribution, injected request overrides and streaming failures. The same test explicitly distinguishes mock upstream calls from callback counts. The fixture alias and keys are test-only.
