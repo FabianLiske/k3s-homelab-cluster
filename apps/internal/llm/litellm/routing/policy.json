@@ -24,7 +24,7 @@
     "external/openrouter/solar-mini-4-5": {"model": "openrouter/upstage/solar-mini-4-5", "max_price": {"prompt": 0.05, "completion": 0.15}}
   },
   "roles": {
-    "agent/supervisor": {"codex": "external/codex/gpt-6.2-sol", "paid": "external/openrouter/glm-5.3", "threshold": 90, "active": false},
+    "agent/supervisor": {"codex": "external/codex/gpt-6.2-sol", "paid": "external/openrouter/glm-5.3", "threshold": 90, "active": true},
     "agent/coder": {"codex": "external/codex/gpt-6.2-terra", "paid": "external/openrouter/deepseek-v4.1-flash-1017", "threshold": 80, "active": false},
     "agent/worker": {"codex": "external/codex/gpt-6.2-luna", "paid": "external/openrouter/glm-5.3-flash", "threshold": 60, "active": false},
     "agent/lightweight": {"codex": "external/codex/gpt-6.2-luna", "paid": "external/openrouter/solar-mini-4-5", "threshold": 40, "active": false}

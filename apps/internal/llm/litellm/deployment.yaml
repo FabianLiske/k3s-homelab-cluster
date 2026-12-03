@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       annotations:
-        llm.rohrbom.be/config-revision: "openrouter-agent-models"
+        llm.rohrbom.be/config-revision: "quota-routing-pilot-v1"
         llm.rohrbom.be/secret-revision: "2026-09-05-rotate-1"
       labels:
         app.kubernetes.io/name: litellm
@@ -88,7 +88,7 @@ spec:
                 - ALL
       containers:
         - name: litellm
-          image: ghcr.io/berriai/litellm:v1.111.0
+          image: ghcr.io/fabianliske/k3s-homelab-cluster/llm-routing-gateway@sha256:6c9ab0caf37300ae675dec402c7adc61da7d39366fc4d0dd0ce2ab8090536b3c
           imagePullPolicy: IfNotPresent
           command:
             - sh
@@ -97,7 +97,11 @@ spec:
             - |
               umask 077
               export DATABASE_URL="postgresql://litellm:${POSTGRES_PASSWORD}@litellm-postgresql:5432/litellm"
-              exec litellm --config /etc/litellm/config.yaml --host 0.0.0.0 --port 4000
+              python -m routing_config /etc/litellm/config.yaml /tmp/litellm-routing.yaml
+              exec litellm --config /tmp/litellm-routing.yaml --host 0.0.0.0 --port 4000
+          envFrom:
+            - secretRef:
+                name: llm-routing-gateway
           env:
             - name: CHATGPT_TOKEN_DIR
               value: /var/lib/litellm/chatgpt
@@ -182,6 +186,9 @@ spec:
             - name: config
               mountPath: /etc/litellm
               readOnly: true
+            - name: routing-policy
+              mountPath: /etc/llm-routing
+              readOnly: true
       volumes:
         - name: chatgpt-auth
           persistentVolumeClaim:
@@ -189,3 +196,6 @@ spec:
         - name: config
           configMap:
             name: litellm-config
+        - name: routing-policy
+          configMap:
+            name: llm-routing-policy
