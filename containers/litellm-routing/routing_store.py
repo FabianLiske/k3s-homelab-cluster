@@ -27,6 +27,7 @@ class Candidate:
     provider: str
     threshold: float
     price: dict | None = None
+    legacy_id: str | None = None
 
 
 @dataclass
@@ -174,13 +175,17 @@ async def reserve(config, candidates, consumer, session, role, profile, expected
                 (consumer, session, role, start, config["session_idle_seconds"]),
             )
             pin = await cur.fetchone()
+            pinned_id = pin["deployment"] if pin else None
+            if pinned_id and candidates and pinned_id == candidates[-1].legacy_id:
+                # Previously the role used the direct OpenRouter deployment.
+                pinned_id = candidates[-1].id
             if needs_pin:
                 if not pin:
                     raise Denied("continuation_session_required", 409)
-                candidates = [candidate for candidate in candidates if candidate.id == pin["deployment"]]
+                candidates = [candidate for candidate in candidates if candidate.id == pinned_id]
                 if not candidates:
                     raise Denied("continuation_provider_unavailable", 409)
-            elif pin and pin["deployment"] == candidates[-1].id:
+            elif pin and pinned_id == candidates[-1].id:
                 candidates.reverse()
                 reason = "session_affinity"
         elif needs_pin:

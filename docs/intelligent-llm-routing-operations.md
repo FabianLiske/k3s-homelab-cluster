@@ -16,7 +16,7 @@ The authenticated Codex endpoint completed requests for the exact upstream IDs `
 
 ## Admission and fallback
 
-The gateway reads [`policy.json`](../apps/internal/llm/litellm/routing/policy.json) and generates the LiteLLM catalog from the existing config at startup. Native virtual-key model and MCP permissions continue to apply. Functional aliases retain their native paid group mapping for existing key ACLs. The callback admits the configured Codex deployment only for the matching functional alias. The explicit paid alias continues to admit its paid deployment exclusively. The PostgreSQL transaction selects and reserves one candidate, and the final LiteLLM hook checks the same permit on each invocation, including during protocol translation.
+LiteLLM loads its model catalog directly from the [gateway ConfigMap](../apps/internal/llm/litellm/configmap.yaml). Each managed `external/...` alias has one deployment, and each dynamic `agent/...` group has a Codex and an OpenRouter deployment. Each alias can be granted independently to a LiteLLM virtual key. A grant on the agent alias permits the callback to choose either deployment in that group. [`policy.json`](../apps/internal/llm/litellm/routing/policy.json) holds quota thresholds, model eligibility and usage protection settings. Update the deployment's config revision when editing the gateway ConfigMap so the gateway reloads it. The PostgreSQL transaction selects and reserves one candidate, and the final LiteLLM hook checks the same permit on each invocation, including during protocol translation.
 
 Both the 300-minute and 10,080-minute Codex windows must match the configured workspace, be under the role threshold and have a future reset time. Snapshots become stale after 180 seconds. After a reset, new Codex admissions wait for the next valid observation. Manual Codex aliases use the account limit of 100%, the same snapshot verification and the shared concurrency and rate controls. They never select OpenRouter. A transient Codex failure can cool the account down for subsequent requests. The gateway makes one upstream attempt per request. A started response is never replayed to the other provider.
 
@@ -41,7 +41,7 @@ Token units reserve UTF-8 bytes for replayable input and tool schemas, 4,096 uni
 
 ## Health and troubleshooting
 
-The existing Grafana **LLM** dashboard shows both quota windows, time until reset, collector freshness, accepted routes, OpenRouter selection causes, recorded usage and spend, and warning and rejection rates. Consumer and session IDs are excluded from Prometheus labels. Native LiteLLM metrics and spend logs are still available. The managed-route cost panels use the routing callback’s provider-reported cost because the native spend series did not reflect the live Responses smoke requests. Some canceled streams lack authoritative provider Usage. Treat those spend panels as incomplete and use OpenRouter’s Activity view for reconciliation.
+The existing Grafana **LLM** dashboard shows quota windows, time until reset, collector freshness, route and reason, usage, spend, warnings and rejections. Consumer and session IDs are excluded from Prometheus labels. LiteLLM's native spend logs record the requested group, actual model and provider, token counts, and OpenRouter charge. The managed-route Grafana panels use the routing callback's provider-reported cost. Some canceled streams lack authoritative provider usage. Use OpenRouter's Activity view to reconcile those calls.
 
 ```bash
 kubectl -n svc-llm get deploy litellm codex-quota-collector

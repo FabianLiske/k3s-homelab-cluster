@@ -10,13 +10,14 @@ import tempfile
 import threading
 import time
 import urllib.error
+from uuid import uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
 import yaml
 
 from probe import ARRIVALS, MASTER, Upstream, ThreadingHTTPServer, request
-from routing_config import build_catalog, read_config
+from routing_config import deployment_id, read_config
 
 ROLE = "agent/supervisor"
 CODEX = "external/codex/gpt-6.2-sol"
@@ -26,6 +27,15 @@ WIRE = []
 ACCOUNT = hashlib.sha256(b"fixture-account").hexdigest()
 CHAT = {"messages": [{"role": "user", "content": "Hi"}], "max_tokens": 64}
 RESPONSES = {"input": "Hi", "max_output_tokens": 64}
+ROLES = (
+    (ROLE, CODEX, "chatgpt/gpt-6.2-sol", PAID, "openrouter/z-ai/glm-5.3", 90),
+    ("agent/coder", "external/codex/gpt-6.1-terra", "chatgpt/gpt-6.1-terra",
+     "external/openrouter/deepseek-v4.1-flash-1017", "openrouter/deepseek/deepseek-v4.1-flash-1017", 80),
+    ("agent/worker", "external/codex/gpt-6-luna", "chatgpt/gpt-6-luna",
+     "external/openrouter/glm-5.3-flash", "openrouter/z-ai/glm-5.3-flash", 60),
+    ("agent/lightweight", "external/codex/gpt-6-luna", "chatgpt/gpt-6-luna",
+     "external/openrouter/solar-mini-4-5", "openrouter/upstage/solar-mini-4-5", 40),
+)
 
 
 class WireProbe(Upstream):
@@ -36,6 +46,13 @@ class WireProbe(Upstream):
     def paid(self, data, tools):
         WIRE.append(data)
         super().paid(data, tools)
+
+    def send(self, body, stream=False):
+        response_id = f"chatcmpl-{uuid4().hex}"
+        for item in body if stream else [body]:
+            if isinstance(item, dict) and item.get("id") == "chatcmpl-mock":
+                item["id"] = response_id
+        super().send(body, stream)
 
 
 def set_quota(used=10, *, weekly=15, age=0, status="ok"):
@@ -73,10 +90,46 @@ def invoke(key, model, route, payload, expected, provider=None, *, session="test
     return result
 
 
+def check_native_spend(key):
+    set_quota(90)
+    expected = {}
+    for alias in (ROLE, PAID):
+        for route, payload in (("chat/completions", CHAT), ("responses", RESPONSES)):
+            for stream in (False, True):
+                session = f"spend-{alias}-{route}-{int(stream)}"
+                invoke(key, alias, route, {**payload, "stream": stream}, 200, "paid", session=session)
+                expected[session] = (alias, deployment_id(alias, "openrouter"),
+                                     "openrouter/z-ai/glm-5.3", "openrouter", 16, 0.00001)
+    with psycopg.connect(environ["DATABASE_URL"], autocommit=True) as db:
+        for _ in range(25):
+            logs = db.execute(
+                'SELECT session_id, model_group, model_id, model, custom_llm_provider, total_tokens, spend '
+                'FROM "LiteLLM_SpendLogs" WHERE session_id = ANY(%s)', (list(expected),)
+            ).fetchall()
+            if len(logs) >= len(expected):
+                break
+            time.sleep(1)
+    assert len(logs) == len(expected) and {session: tuple(fields) for session, *fields in logs} == expected, logs
+    print("PASS native OpenRouter spend logs for role and direct alias, Chat and Responses, JSON and SSE", flush=True)
+
+
 def checks():
     keys = []
-    roles = [ROLE, "agent/coder", "agent/worker", "agent/lightweight"]
-    manual_models = [CODEX, ASTRA, PAID, "external/codex/gpt-6.1-terra", "external/codex/gpt-6-luna"]
+    roles = [role for role, *_ in ROLES]
+    manual_models = sorted({ASTRA} | {alias for _, codex, _, paid, _, _ in ROLES for alias in (codex, paid)})
+    status, result = request("/model/info", key=MASTER)
+    assert status == 200, (status, result[:1000])
+    groups = {}
+    for entry in json.loads(result)["data"]:
+        groups.setdefault(entry["model_name"], set()).add(
+            (entry["model_info"]["id"], entry["litellm_params"]["model"])
+        )
+    for role, codex, primary, paid, fallback, _ in ROLES:
+        assert groups[role] == {(deployment_id(role, "codex"), primary), (deployment_id(role, "openrouter"), fallback)}
+        assert groups[codex] == {(deployment_id(codex, "codex"), primary)}
+        assert groups[paid] == {(deployment_id(paid, "openrouter"), fallback)}
+    assert groups[ASTRA] == {(deployment_id(ASTRA, "codex"), "chatgpt/gpt-6.2-astra")}
+    print("PASS native model catalog contains exact role groups and independent provider aliases", flush=True)
     for alias in ("one", "two"):
         status, result = request("/key/generate", {"models": roles + manual_models, "key_alias": alias}, MASTER)
         assert status == 200, (status, result[:1000])
@@ -86,7 +139,7 @@ def checks():
     assert status == 200, status
     legacy = json.loads(result)["key"]
     set_quota()
-    invoke(legacy, ROLE, "chat/completions", CHAT, 200, "codex", session="legacy-router-alias")
+    invoke(legacy, ROLE, "chat/completions", CHAT, 403, session="legacy-router-alias")
     invoke(legacy, PAID, "chat/completions", CHAT, 200, "paid", session="legacy-direct-alias")
     for route, payload in (("chat/completions", CHAT), ("responses", RESPONSES)):
         invoke(key, ROLE, route, payload, 200, "codex", session=route)
@@ -107,20 +160,23 @@ def checks():
     reply = invoke(key, ROLE, "responses", {**RESPONSES, "tools": [{"type": "function", **tool}], "stream": True},
                    200, "codex", session="tools-responses")
     assert "lookup" in reply and "call_probe" in reply
-    for role, primary, fallback, threshold in (
-        ("agent/coder", "gpt-6.1-terra", "deepseek/deepseek-v4.1-flash-1017", 80),
-        ("agent/worker", "gpt-6-luna", "z-ai/glm-5.3-flash", 60),
-        ("agent/lightweight", "gpt-6-luna", "upstage/solar-mini-4-5", 40),
-    ):
+    for role, codex, primary, paid, fallback, threshold in ROLES:
         set_quota()
         invoke(key, role, "chat/completions", CHAT, 200, "codex", session=role)
-        assert WIRE[0]["model"] == primary, WIRE
+        assert WIRE[0]["model"] == primary.removeprefix("chatgpt/"), WIRE
+        invoke(key, codex, "responses", RESPONSES, 200, "codex", session=codex)
+        assert WIRE[0]["model"] == primary.removeprefix("chatgpt/"), WIRE
         set_quota(threshold)
         invoke(key, role, "chat/completions", CHAT, 200, "paid", session=role)
-        assert WIRE[0]["model"] == fallback, WIRE
-    for slug in ("gpt-6.1-terra", "gpt-6-luna"):
-        invoke(key, f"external/codex/{slug}", "responses", RESPONSES, 200, "codex", session=slug)
-        assert WIRE[0]["model"] == slug, WIRE
+        assert WIRE[0]["model"] == fallback.removeprefix("openrouter/"), WIRE
+        with psycopg.connect(environ["DATABASE_URL"], dbname="litellm_routing") as db:
+            db.execute("UPDATE llm_routing.attempt SET deployment = %s WHERE id = "
+                       "(SELECT id FROM llm_routing.attempt WHERE role = %s ORDER BY admitted_at DESC LIMIT 1)",
+                       (deployment_id(paid, "openrouter"), role))
+        set_quota()
+        invoke(key, role, "chat/completions", CHAT, 200, "paid", session=role)
+        invoke(key, paid, "chat/completions", CHAT, 200, "paid", session=paid)
+        assert WIRE[0]["model"] == fallback.removeprefix("openrouter/"), WIRE
     set_quota()
     invoke(key, ASTRA, "responses", RESPONSES, 200, "codex", session="astra")
     invoke(key, "external/supervisor", "responses", RESPONSES, 200, "codex", session="legacy")
@@ -128,6 +184,7 @@ def checks():
     invoke(key, ROLE, "chat/completions", {**CHAT, "extra_body": {"provider": {"order": ["test"]}}}, 400)
     invoke(key, ROLE, "chat/completions", CHAT, 400, headers={"x-litellm-num-retries": "3"})
     invoke(key, ROLE, "chat/completions", {**CHAT, "max_tokens": 64001}, 400)
+    check_native_spend(key)
     status, result = request("/key/generate", {"models": [ROLE], "key_alias": "limited-fixture"}, MASTER)
     assert status == 200, status
     low = json.loads(result)["key"]
@@ -136,6 +193,7 @@ def checks():
     invoke(low, ROLE, "chat/completions", CHAT, 200, "paid", session="limited")
     invoke(low, ROLE, "chat/completions", CHAT, 429, session="limited")
     invoke(low, CODEX, "responses", RESPONSES, 403)
+    invoke(low, PAID, "chat/completions", CHAT, 403)
     set_quota(status="unavailable")
     invoke(key, CODEX, "responses", RESPONSES, 503)
     invoke(key, ROLE, "responses", RESPONSES, 200, "paid", session="unavailable")
@@ -189,9 +247,9 @@ def main():
     config["consumer_profiles"]["limited-fixture"] = "fixture"
     base = yaml.safe_load(yaml.safe_load(Path("/manifests/configmap.yaml").read_text())["data"]["config.yaml"])
     base.pop("mcp_servers", None)
-    base["litellm_settings"]["callbacks"] = []
-    prior = build_catalog(base, config)
-    for entry in prior["model_list"]:
+    base["general_settings"]["proxy_batch_write_at"] = 1
+    base["litellm_settings"]["callbacks"].remove("prometheus")
+    for entry in base["model_list"]:
         model = entry["litellm_params"]["model"]
         if model.startswith(("chatgpt/", "openrouter/")):
             entry["litellm_params"].update(api_key="fixture-only", api_base="http://127.0.0.1:18401/" +
@@ -203,7 +261,7 @@ def main():
         auth = directory / "auth.json"
         auth.write_text(json.dumps({"access_token": "fixture", "account_id": "fixture-account", "expires_at": time.time() + 300}))
         settings = directory / "gateway.yaml"
-        settings.write_text(yaml.safe_dump(prior))
+        settings.write_text(yaml.safe_dump(base))
         policy_path = directory / "policy.json"
         policy_path.write_text(json.dumps(config))
         log = directory / "gateway.log"

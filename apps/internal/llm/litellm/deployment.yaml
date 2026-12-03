@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       annotations:
-        llm.rohrbom.be/config-revision: "quota-routing-pilot-v1"
+        llm.rohrbom.be/config-revision: "native-agent-groups-v1"
         llm.rohrbom.be/secret-revision: "2026-09-05-rotate-1"
       labels:
         app.kubernetes.io/name: litellm
@@ -97,8 +97,7 @@ spec:
             - |
               umask 077
               export DATABASE_URL="postgresql://litellm:${POSTGRES_PASSWORD}@litellm-postgresql:5432/litellm"
-              python -m routing_config /etc/litellm/config.yaml /tmp/litellm-routing.yaml
-              exec litellm --config /tmp/litellm-routing.yaml --host 0.0.0.0 --port 4000
+              exec litellm --config /etc/litellm/config.yaml --host 0.0.0.0 --port 4000
           envFrom:
             - secretRef:
                 name: llm-routing-gateway

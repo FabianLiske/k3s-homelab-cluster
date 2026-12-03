@@ -146,6 +146,25 @@ def validate_body(original, headers, call_type):
     return length + 4096, output[0] if output else config["default_output_tokens"], fields
 
 
+def catalog_candidate(healthy, role, provider, threshold, legacy_id=None):
+    target = deployment_id(role, provider)
+    if target not in healthy:
+        return None
+    params = healthy[target]["litellm_params"]
+    model = params["model"]
+    price = None
+    if provider == "openrouter":
+        upstream = (params.get("extra_body") or {}).get("provider", {})
+        price = upstream.get("max_price") or {}
+        if (not model.startswith("openrouter/") or upstream.get("allow_fallbacks") is not False
+                or set(price) != {"prompt", "completion"}
+                or any(type(value) not in (int, float) or not 0 < value <= 100 for value in price.values())):
+            raise Denied("invalid_paid_deployment", 503)
+    elif not model.startswith("chatgpt/"):
+        raise Denied("invalid_codex_deployment", 503)
+    return Candidate(target, model, provider, threshold, price, legacy_id)
+
+
 def build_candidates(role, healthy):
     pair = config["roles"].get(role)
     if pair:
@@ -160,17 +179,18 @@ def build_candidates(role, healthy):
         paid = role if role in config["paid_models"] else None
         threshold, reason = 100, "explicit"
     candidates = []
-    if codex:
-        entry = config["codex_models"][codex]
-        if entry["available"]:
-            candidates.append(Candidate(deployment_id(role, "codex"), entry["model"], "codex", threshold))
+    if codex and config["codex_models"][codex]["available"]:
+        primary = catalog_candidate(healthy, role, "codex", threshold)
+        if primary:
+            candidates.append(primary)
+        else:
+            reason = "provider_unavailable"
     if paid:
-        entry = config["paid_models"][paid]
-        candidates.append(Candidate(deployment_id(paid, "openrouter"), entry["model"], "openrouter", 0, entry["max_price"]))
-    available = [candidate for candidate in candidates if candidate.id in healthy]
-    if not available or candidates[0].provider == "codex" and candidates[0] not in available:
-        reason = "provider_unavailable"
-    return available, reason
+        legacy_id = deployment_id(paid, "openrouter") if pair else None
+        fallback = catalog_candidate(healthy, role, "openrouter", 0, legacy_id)
+        if fallback:
+            candidates.append(fallback)
+    return candidates, reason if candidates else "provider_unavailable"
 
 
 def valid_account():
