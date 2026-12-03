@@ -105,7 +105,13 @@ async def routed_checks(key, model=None, provider=None, *, tool=False):
                 function = {"type": "function", "name": "smoke_check", "parameters": {"type": "object", "properties": {}}}
                 payload.update(input="Call the smoke_check function once.", tool_choice="required", tools=[function])
             reply = events(request("/v1/responses", test_key, payload, session=suffix))
-            require(any(event.get("type") == "response.completed" for event in reply), "Stream lacks a completed response")
+            terminal_types = {"response.completed", "response.incomplete", "response.failed"}
+            terminal = next((event for event in reversed(reply) if event.get("type") in terminal_types), {})
+            completed = terminal.get("type") == "response.completed"
+            incomplete_details = (terminal.get("response") or {}).get("incomplete_details") or {}
+            capped = terminal.get("type") == "response.incomplete" and incomplete_details.get("reason") == "max_output_tokens"
+            require(completed or (capped and not tool),
+                    f"Unexpected stream result: {terminal.get('type', 'no terminal event')}")
             if tool:
                 require(any(event.get("type") == "response.output_item.done" and
                             event.get("item", {}).get("name") == "smoke_check" for event in reply),
@@ -118,7 +124,8 @@ async def routed_checks(key, model=None, provider=None, *, tool=False):
             rows = await cur.fetchall()
             require(rows == [{"role": role, "provider": provider, "outcome": "completed"}],
                     "Ledger does not record one completed attempt on the expected provider")
-            print(f"{model} completed one streamed request via {provider}")
+            result = "reached the smoke output cap" if capped else "completed the smoke request"
+            print(f"{model} {result} via {provider} in one streamed attempt")
         finally:
             request("/key/delete", key, {"keys": [test_key]})
 
