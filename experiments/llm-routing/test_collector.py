@@ -32,7 +32,10 @@ for line in sys.stdin:
                               "params": {"loginId": "fixture-login", "success": True}}), flush=True)
             continue
         case "account/read":
-            result = {"account": {"type": "chatgpt", "email": "fixture@example.test", "planType": "plus"}}
+            if call["params"]["refreshToken"]:
+                Path("refresh-requested").touch()
+            result = {"account": {"type": "chatgpt", "email": "fixture@example.test", "planType": "plus"},
+                      "workspaceRouting": {"chatgptAccountId": "fixture-account"}}
         case "account/rateLimits/read":
             if Path("rpc-error").is_file():
                 print(json.dumps({"id": call["id"], "error": {"code": 401, "message": "sensitive fake error"}}), flush=True)
@@ -77,6 +80,30 @@ class CollectorTest(unittest.TestCase):
             prompt, snapshot = result.stdout.splitlines()
             self.assertIn("FAKE-CODE", prompt)
             self.assertEqual(json.loads(snapshot)["status"], "ok")
+
+    def test_workspace_mismatch_is_unavailable(self):
+        account = {**ACCOUNT, "workspaceRouting": {"chatgptAccountId": "workspace-a"}}
+        result = {"accountId": "workspace-b", "rateLimits": {"limitId": "codex", "primary": {
+            "usedPercent": 1, "windowDurationMins": 300, "resetsAt": 200,
+        }}}
+        with self.assertRaisesRegex(Unavailable, "workspace_quota_mismatch"):
+            normalize(account, result, 100)
+
+    def test_refresh_uses_app_server_rpc(self):
+        with tempfile.TemporaryDirectory() as root:
+            state = Path(root) / "auth"
+            init_state(state)
+            binary = Path(root) / "fake"
+            binary.write_text(FAKE)
+            binary.chmod(0o700)
+            result = subprocess.run(
+                [sys.executable, str(HERE / "collector.py"), "refresh", "--state", str(state), "--codex", str(binary)],
+                capture_output=True, text=True, timeout=10, check=True,
+            )
+            self.assertTrue((state / "refresh-requested").is_file())
+            sample = json.loads(result.stdout)
+            self.assertTrue(sample["account_fingerprint"])
+            self.assertEqual(sample["account_fingerprint"], sample["workspace_fingerprint"])
 
     def test_watch_repeats_and_replaces_snapshot_on_rpc_failure(self):
         with tempfile.TemporaryDirectory() as root:

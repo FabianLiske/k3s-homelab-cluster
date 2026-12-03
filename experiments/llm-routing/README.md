@@ -15,6 +15,8 @@ python3 experiments/llm-routing/collector.py watch --state "$state/collector"
 
 Run `login` interactively and enter the displayed device code yourself on the OpenAI verification page. Select the same account and workspace that you authorized for LiteLLM. Keep device codes and the isolated state directory private. A missing or expired login produces an unavailable observation. Reauthenticate with the watch process stopped. The same state directory supports `once` for one read. Use `--output /path/to/snapshot.json` for atomic replacement into an existing writable directory. Keep stdout device prompts private and do not send them to centralized logs. The snapshot reports a hash of the account identifier when the RPC supplies it and separately hashes the account-read email. A matching email alone gives no proof of workspace equality. The snapshot carries per-bucket windows keyed by duration, UTC reset timestamps and observation time. A successful response may still omit a required window; any future consumer must require the expected account/bucket/windows and check age and reset timestamps. An RPC failure publishes unavailable rather than extending the previous sample.
 
+When supplied by App Server, a separate hash of the selected workspace ID is included and must match the quota account ID. To check a managed credential refresh explicitly, stop the watcher and run the `refresh` action against the same isolated state. It requests `account/read(refreshToken=true)` once and then reads quota. Routine polling leaves proactive refresh off.
+
 The collector uses the [Codex App Server protocol](https://learn.chatgpt.com/docs/app-server), with no direct calls to the private usage endpoint.
 
 ```sh

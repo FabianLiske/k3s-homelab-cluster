@@ -126,18 +126,24 @@ def normalize(account, result, observed_at):
         }
     if not any(item["windows"] for item in normalized.values()):
         raise Unavailable("no_usable_windows")
+    workspace = account.get("workspaceRouting") or {}
+    quota_account = fingerprint(result.get("accountId"))
+    workspace_account = fingerprint(workspace.get("chatgptAccountId"))
+    if quota_account and workspace_account and quota_account != workspace_account:
+        raise Unavailable("workspace_quota_mismatch")
     return {
         "status": "ok",
         "observed_at": observed_at,
-        "account_fingerprint": fingerprint(result.get("accountId")),
+        "account_fingerprint": quota_account,
+        "workspace_fingerprint": workspace_account,
         "login_fingerprint": fingerprint(account["account"].get("email")),
         "plan": account["account"].get("planType"),
         "buckets": normalized,
     }
 
 
-async def poll(rpc):
-    account = await rpc.call("account/read", {"refreshToken": False})
+async def poll(rpc, refresh=False):
+    account = await rpc.call("account/read", {"refreshToken": refresh})
     if (account.get("account") or {}).get("type") != "chatgpt":
         raise Unavailable("chatgpt_login_required")
     result = await rpc.call("account/rateLimits/read")
@@ -181,7 +187,7 @@ async def run(args):
                 if args.action == "login":
                     await login(rpc)
                 while True:
-                    snapshot = await poll(rpc)
+                    snapshot = await poll(rpc, refresh=args.action == "refresh")
                     publish(args.output, snapshot)
                     if args.action != "watch":
                         return 0
@@ -205,7 +211,7 @@ async def main_async(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("init", "login", "once", "watch"))
+    parser.add_argument("action", choices=("init", "login", "once", "watch", "refresh"))
     parser.add_argument("--state", required=True, type=Path)
     parser.add_argument("--codex", default="codex")
     parser.add_argument("--output", type=Path)
