@@ -1,6 +1,7 @@
 """Exercise the packaged callback on native virtual keys and PostgreSQL."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import http.client
 import json
 from os import environ
 from pathlib import Path
@@ -21,9 +22,20 @@ ROLE = "agent/supervisor"
 CODEX = "external/codex/gpt-6.2-sol"
 ASTRA = "external/codex/gpt-6.2-astra"
 PAID = "external/openrouter/glm-5.3"
+WIRE = []
 ACCOUNT = hashlib.sha256(b"fixture-account").hexdigest()
 CHAT = {"messages": [{"role": "user", "content": "Hi"}], "max_tokens": 64}
 RESPONSES = {"input": "Hi", "max_output_tokens": 64}
+
+
+class WireProbe(Upstream):
+    def codex(self, data, tools):
+        WIRE.append(data)
+        super().codex(data, tools)
+
+    def paid(self, data, tools):
+        WIRE.append(data)
+        super().paid(data, tools)
 
 
 def set_quota(used=10, *, weekly=15, age=0, status="ok"):
@@ -45,9 +57,18 @@ def rows():
 
 def invoke(key, model, route, payload, expected, provider=None, *, session="test", headers=None):
     ARRIVALS.clear()
+    WIRE.clear()
     status, result = request(f"/v1/{route}", {"model": model, **payload}, key, session=session, headers=headers)
     assert status == expected, (model, route, expected, status, result[:1200])
     assert [entry[0] for entry in ARRIVALS] == ([provider] if provider else []), (ARRIVALS, result[:1000])
+    if provider:
+        assert len(WIRE) == 1, WIRE
+        data = WIRE[0]
+        if provider == "paid":
+            assert data.get("max_tokens", data.get("max_completion_tokens")) == 64, data
+            assert data["provider"]["max_price"]["prompt"] > 0 and not data["provider"]["allow_fallbacks"], data
+        else:
+            assert data["max_output_tokens"] == 64, data
     print(f"PASS {model} {route} status={status} provider={provider} stream={payload.get('stream', False)}", flush=True)
     return result
 
@@ -55,11 +76,16 @@ def invoke(key, model, route, payload, expected, provider=None, *, session="test
 def checks():
     keys = []
     for alias in ("one", "two"):
-        status, result = request("/key/generate", {"models": [ROLE, CODEX, ASTRA, PAID, "agent/worker"], "key_alias": alias}, MASTER)
+        status, result = request("/key/generate", {"models": [ROLE, CODEX, ASTRA, PAID, "agent/worker", "agent/coder", "agent/lightweight"], "key_alias": alias}, MASTER)
         assert status == 200, (status, result[:1000])
         keys.append(json.loads(result)["key"])
     key = keys[0]
+    status, result = request("/key/generate", {"models": [PAID], "key_alias": "original-fallback-only"}, MASTER)
+    assert status == 200, status
+    legacy = json.loads(result)["key"]
     set_quota()
+    invoke(legacy, ROLE, "chat/completions", CHAT, 200, "codex", session="legacy-router-alias")
+    invoke(legacy, PAID, "chat/completions", CHAT, 200, "paid", session="legacy-direct-alias")
     for route, payload in (("chat/completions", CHAT), ("responses", RESPONSES)):
         invoke(key, ROLE, route, payload, 200, "codex", session=route)
         set_quota(90)
@@ -69,10 +95,34 @@ def checks():
         set_quota(age=181)
         invoke(key, ROLE, route, payload, 200, "paid", session="stale")
         set_quota()
+    for route, payload in (("chat/completions", CHAT), ("responses", RESPONSES)):
+        invoke(key, ROLE, route, {**payload, "stream": True}, 200, "codex", session=route + "-stream")
+        assert rows()[-1][-2] == "completed", (route, rows()[-1])
+    tool = {"name": "lookup", "description": "Read a value", "parameters": {"type": "object"}}
+    reply = invoke(key, ROLE, "chat/completions", {**CHAT, "tools": [{"type": "function", "function": tool}]},
+                   200, "codex", session="tools-chat")
+    assert "lookup" in reply and "call_probe" in reply
+    reply = invoke(key, ROLE, "responses", {**RESPONSES, "tools": [{"type": "function", **tool}], "stream": True},
+                   200, "codex", session="tools-responses")
+    assert "lookup" in reply and "call_probe" in reply
+    for role, slug in (("agent/coder", "deepseek/deepseek-v4.1-flash-1017"), ("agent/worker", "z-ai/glm-5.3-flash"),
+                       ("agent/lightweight", "upstage/solar-mini-4-5")):
+        invoke(key, role, "chat/completions", CHAT, 200, "paid", session=role)
+        assert WIRE[0]["model"] == slug, WIRE
     invoke(key, ASTRA, "responses", RESPONSES, 200, "codex", session="astra")
+    invoke(key, "external/supervisor", "responses", RESPONSES, 200, "codex", session="legacy")
     invoke(key, PAID, "chat/completions", CHAT, 200, "paid", session="explicit")
     invoke(key, ROLE, "chat/completions", {**CHAT, "extra_body": {"provider": {"order": ["test"]}}}, 400)
     invoke(key, ROLE, "chat/completions", CHAT, 400, headers={"x-litellm-num-retries": "3"})
+    invoke(key, ROLE, "chat/completions", {**CHAT, "max_tokens": 64001}, 400)
+    status, result = request("/key/generate", {"models": [ROLE], "key_alias": "limited-fixture"}, MASTER)
+    assert status == 200, status
+    low = json.loads(result)["key"]
+    set_quota(90)
+    invoke(low, ROLE, "chat/completions", CHAT, 200, "paid", session="limited")
+    invoke(low, ROLE, "chat/completions", CHAT, 200, "paid", session="limited")
+    invoke(low, ROLE, "chat/completions", CHAT, 429, session="limited")
+    invoke(low, CODEX, "responses", RESPONSES, 403)
     set_quota(status="unavailable")
     invoke(key, CODEX, "responses", RESPONSES, 503)
     invoke(key, ROLE, "responses", RESPONSES, 200, "paid", session="unavailable")
@@ -81,13 +131,49 @@ def checks():
                                                   session="parallel")[0], range(8)))
     assert outcomes == [200] * 8, outcomes
     result = rows()
-    assert len({row[2] for row in result}) == 2 and len({row[3] for row in result if row[3]}) > 2, result
-    print(f"PASS durable admissions={len(result)} separate consumers=2", flush=True)
+    assert len({row[2] for row in result}) == 4 and len({row[3] for row in result if row[3]}) > 2, result
+    print(f"PASS durable admissions={len(result)} separate consumers=4", flush=True)
+    set_quota()
+    ARRIVALS.clear()
+    conn = http.client.HTTPConnection("127.0.0.1", 18400, timeout=15)
+    conn.request("POST", "/v1/responses", json.dumps({"model": ROLE, "input": "probe-client-abort", "stream": True,
+                                                    "max_output_tokens": 64}),
+                 {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "X-LiteLLM-Session-Id": "abort"})
+    response = conn.getresponse()
+    assert response.status == 200
+    for _ in range(20):
+        line = response.readline()
+        if b"partial answer" in line:
+            break
+        assert line, "stream ended before first delta"
+    else:
+        raise AssertionError("first Codex delta missing")
+    conn.close()
+    assert [entry[0] for entry in ARRIVALS] == ["codex"], ARRIVALS
+    invoke(key, ASTRA, "responses", RESPONSES, 429, session="abort-other-model")
+    assert rows()[-1][-2] != "completed", rows()[-1]
+    print("PASS aborted Codex stream retained one account-wide slot without another dispatch", flush=True)
+    return key, low
+
+
+def wait_for_gateway(gateway):
+    for _ in range(90):
+        assert gateway.poll() is None, "gateway stopped"
+        try:
+            if request("/health/liveliness", key=MASTER)[0] == 200:
+                return
+        except urllib.error.URLError:
+            pass
+        time.sleep(1)
+    raise TimeoutError("Gateway startup failed")
 
 
 def main():
     config = read_config(Path("/manifests/routing/policy.json"))
-    config["roles"][ROLE]["active"] = True
+    for role in config["roles"].values():
+        role["active"] = True
+    config["profiles"]["fixture"] = {**config["profiles"]["default"], "requests_per_minute": 2}
+    config["consumer_profiles"]["limited-fixture"] = "fixture"
     base = yaml.safe_load(yaml.safe_load(Path("/manifests/configmap.yaml").read_text())["data"]["config.yaml"])
     base.pop("mcp_servers", None)
     base["litellm_settings"]["callbacks"] = []
@@ -97,7 +183,7 @@ def main():
         if model.startswith(("chatgpt/", "openrouter/")):
             entry["litellm_params"].update(api_key="fixture-only", api_base="http://127.0.0.1:18401/" +
                                           ("codex" if model.startswith("chatgpt/") else "paid"))
-    server = ThreadingHTTPServer(("127.0.0.1", 18401), Upstream)
+    server = ThreadingHTTPServer(("127.0.0.1", 18401), WireProbe)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory() as work:
         directory = Path(work)
@@ -111,26 +197,25 @@ def main():
         env = {**environ, "ROUTING_CONFIG": str(policy_path), "CHATGPT_TOKEN_DIR": work,
                "ROUTING_ACCOUNT_SHA256": ACCOUNT, "ROUTING_IDENTITY_KEY": "fixture-identity",
                "LITELLM_MASTER_KEY": MASTER, "LITELLM_LOCAL_MODEL_COST_MAP": "True"}
+        command = ["litellm", "--config", str(settings), "--host", "127.0.0.1", "--port", "18400"]
         with log.open("w") as handle:
-            gateway = subprocess.Popen(["litellm", "--config", str(settings), "--host", "127.0.0.1", "--port", "18400"],
-                                       env=env, stdout=handle, stderr=subprocess.STDOUT)
-        try:
-            for _ in range(90):
-                assert gateway.poll() is None, "gateway stopped"
-                try:
-                    if request("/health/liveliness", key=MASTER)[0] == 200:
-                        break
-                except urllib.error.URLError:
-                    time.sleep(1)
-            else:
-                raise TimeoutError("Gateway startup failed")
-            checks()
-        except Exception:
-            print(log.read_text()[-16000:])
-            raise
-        finally:
-            gateway.terminate()
-            gateway.wait(timeout=20)
+            gateway = subprocess.Popen(command, env=env, stdout=handle, stderr=subprocess.STDOUT)
+            try:
+                wait_for_gateway(gateway)
+                key, low = checks()
+                gateway.terminate()
+                gateway.wait(timeout=20)
+                gateway = subprocess.Popen(command, env=env, stdout=handle, stderr=subprocess.STDOUT)
+                wait_for_gateway(gateway)
+                invoke(low, ROLE, "chat/completions", CHAT, 429, session="limited")
+                invoke(key, ASTRA, "responses", RESPONSES, 429, session="restart-active-slot")
+                print("PASS gateway restart preserved native keys, rate counters and ambiguous Codex reservation", flush=True)
+            except Exception:
+                print(log.read_text()[-16000:])
+                raise
+            finally:
+                gateway.terminate()
+                gateway.wait(timeout=20)
 
 
 if __name__ == "__main__":

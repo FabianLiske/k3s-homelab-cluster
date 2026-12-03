@@ -1,4 +1,5 @@
 """Authenticated LiteLLM policy hooks for Chat Completions and Responses."""
+import asyncio
 import hashlib
 import json
 import logging
@@ -15,9 +16,10 @@ from litellm.llms.chatgpt.authenticator import Authenticator
 from prometheus_client import Counter
 
 from routing_config import deployment_id, read_config
-from routing_store import Candidate, Denied, reserve, scope, settle
+from routing_store import Candidate, Denied, renew, reserve, scope, settle
 
 logger = logging.getLogger("llm_routing")
+logger.setLevel(logging.INFO)
 config = read_config()
 identity_key = os.environ["ROUTING_IDENTITY_KEY"]
 account = os.environ["ROUTING_ACCOUNT_SHA256"]
@@ -28,7 +30,7 @@ OVERRIDES = {
     "extra_body", "extra_query", "fallbacks", "context_window_fallbacks", "content_policy_fallbacks", "model_list",
     "models", "provider", "route", "plugins", "specific_deployment", "router_settings_override", "deployment_id",
     "num_retries", "timeout", "request_timeout", "allowed_model_region", "preset", "service_tier", "web_search_options",
-    "stream_timeout", "mock_response", "mock_tool_calls",
+    "stream_timeout", "mock_response", "mock_tool_calls", "model_info", "provider_specific_header", "user_config",
 }
 ROUTING_HEADERS = {"x-litellm-model-id", "x-litellm-num-retries", "x-litellm-fallbacks",
                    "chatgpt-account-id", "x-chatgpt-account-id", "x-chatgpt-access-token",
@@ -55,7 +57,34 @@ class Intent:
     output_limit: int
     opaque_state: bool
     media: bool
+    owner: asyncio.Task
     admission: object = None
+    lease_task: asyncio.Task | None = None
+
+
+async def hold_codex_slot(intent):
+    """Keep the shared slot through streams that outlast the initial DB lease."""
+    seconds = config["lease_seconds"]
+    loop = asyncio.get_running_loop()
+    valid_until = loop.time() + seconds - 10
+    delay = min(60, seconds // 4)
+    while True:
+        await asyncio.sleep(delay)
+        if intent.owner.done():
+            return
+        cutoff = loop.time() + seconds - 10
+        try:
+            if await renew(intent.admission, seconds):
+                valid_until = cutoff
+                delay = min(60, seconds // 4)
+                continue
+        except (psycopg.Error, OSError):
+            if loop.time() < valid_until:
+                delay = 5
+                continue
+        errors.labels("codex", "lease_lost").inc()
+        intent.owner.cancel()
+        return
 
 
 def contains(value, keys, types=()):
@@ -137,9 +166,9 @@ def build_candidates(role, healthy):
             candidates.append(Candidate(deployment_id(role, "codex"), entry["model"], "codex", threshold))
     if paid:
         entry = config["paid_models"][paid]
-        candidates.append(Candidate(deployment_id(role, "openrouter"), entry["model"], "openrouter", 0, entry["max_price"]))
+        candidates.append(Candidate(deployment_id(paid, "openrouter"), entry["model"], "openrouter", 0, entry["max_price"]))
     available = [candidate for candidate in candidates if candidate.id in healthy]
-    if candidates and candidates[0].provider == "codex" and candidates[0] not in available:
+    if not available or candidates[0].provider == "codex" and candidates[0] not in available:
         reason = "provider_unavailable"
     return available, reason
 
@@ -219,9 +248,11 @@ class Policy(CustomLogger):
             input_units, output_limit, fields = validate_body(original, headers, call_type)
             consumer, profile, session = request_identity(user_api_key_dict, original, headers)
             context = {key: original[key] for key in ("messages", "input", "previous_response_id", "conversation") if key in original}
-            opaque = role in config["roles"] and contains(context, OPAQUE, {"item_reference"})
+            mapping = config["roles"].get(role)
+            can_switch = mapping and mapping["active"] and config["codex_models"][mapping["codex"]]["available"]
+            opaque = bool(can_switch and contains(context, OPAQUE, {"item_reference", "reasoning"}))
             media = contains(context, MEDIA, MEDIA)
-            permit.set(Intent(role, profile, consumer, session, input_units, output_limit, opaque, media))
+            permit.set(Intent(role, profile, consumer, session, input_units, output_limit, opaque, media, asyncio.current_task()))
             data = {**data, "disable_fallbacks": True, "num_retries": 0}
             for field in fields:
                 data.pop(field, None)
@@ -256,6 +287,8 @@ class Policy(CustomLogger):
             errors.labels("none", "database").inc()
             reject(intent.role, intent.profile, Denied("policy_state_unavailable", 503))
         admission = intent.admission
+        if admission.candidate.provider == "codex":
+            intent.lease_task = asyncio.create_task(hold_codex_slot(intent))
         routes.labels(intent.role, admission.candidate.provider, admission.reason, intent.profile).inc()
         for limit in admission.warnings:
             warnings.labels(intent.role, limit, intent.profile).inc()
@@ -281,25 +314,37 @@ class Policy(CustomLogger):
     async def async_post_call_success_hook(self, data, user_api_key_dict, response):
         intent = permit.get()
         if intent and intent.admission and intent.admission.gated and not data.get("stream"):
+            if intent.lease_task:
+                intent.lease_task.cancel()
             await finish(intent.admission, "completed", response)
 
     async def async_post_call_streaming_iterator_hook(self, user_api_key_dict, response, request_data):
         intent = permit.get()
+        if not intent or not intent.admission or not intent.admission.gated:
+            async for part in response:
+                yield part
+            return
+        intent.owner = asyncio.current_task()
         terminal = None
-        async for part in response:
-            if intent and intent.admission and intent.admission.gated:
+        try:
+            async for part in response:
                 event = stream_event(part)
                 if isinstance(event, dict):
                     if event.get("type") in {"response.completed", "response.incomplete"}:
                         terminal = event.get("response")
                     elif event.get("usage"):
                         terminal = event
-            yield part
-        if intent and intent.admission and intent.admission.gated and terminal:
-            await finish(intent.admission, "completed", terminal)
+                yield part
+            if terminal:
+                await finish(intent.admission, "completed", terminal)
+        finally:
+            if intent.lease_task:
+                intent.lease_task.cancel()
 
     async def async_post_call_failure_hook(self, request_data, original_exception, user_api_key_dict, traceback_str=None):
         intent = permit.get()
+        if intent and intent.lease_task:
+            intent.lease_task.cancel()
         if intent and intent.admission and intent.admission.gated:
             provider = intent.admission.candidate.provider
             status = getattr(original_exception, "status_code", None)

@@ -81,14 +81,12 @@ def build_catalog(base, config):
         entry["litellm_params"]["use_chat_completions_api"] = True
         configure_deployment(entry, alias, "openrouter", config)
     for alias, role in config["roles"].items():
-        groups.pop(alias, None)
-        candidates = [(role["paid"], "openrouter")]
+        # Preserve native ACL resolution for keys granted the original paid group.
+        groups[alias] = role["paid"]
         if role["active"] and config["codex_models"][role["codex"]]["available"]:
-            candidates.append((role["codex"], "codex"))
-        for target, provider in candidates:
-            entry = copy.deepcopy(deployments[target])
-            entry["model_name"] = alias
-            configure_deployment(entry, alias, provider, config)
+            entry = copy.deepcopy(deployments[role["codex"]])
+            entry["model_name"] = role["paid"]
+            configure_deployment(entry, alias, "codex", config)
             generated["model_list"].append(entry)
     generated["litellm_settings"]["callbacks"].append("routing_hook.policy")
     return generated
