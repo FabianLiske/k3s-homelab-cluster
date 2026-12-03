@@ -39,7 +39,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: collector
-          image: ghcr.io/fabianliske/k3s-homelab-cluster/llm-routing-collector:3c919ad7aff22a3fc811470e1666ba3d389038ab
+          image: ghcr.io/fabianliske/k3s-homelab-cluster/llm-routing-collector@sha256:3aa6328b4e972c3b45d34a89354065b5a8fa7d70642e63c86e8dfdcabe0e8a60
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
