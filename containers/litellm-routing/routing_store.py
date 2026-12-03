@@ -173,12 +173,13 @@ async def reserve(config, candidates, consumer, session, role, profile, expected
         start = (await cur.fetchone())["ts"]
         used = await usage(db, consumer, session, start)
         if session and (len(candidates) > 1 or needs_pin):
+            # Provider-owned state still needs its original route after ordinary affinity expires.
             await cur.execute(
                 """SELECT deployment FROM llm_routing.attempt
                    WHERE consumer = %s AND session = %s AND role = %s AND outcome = 'completed'
-                     AND admitted_at > %s - make_interval(secs => %s)
+                     AND (%s OR admitted_at > %s - make_interval(secs => %s))
                    ORDER BY admitted_at DESC LIMIT 1""",
-                (consumer, session, role, start, config["session_idle_seconds"]),
+                (consumer, session, role, needs_pin, start, config["session_idle_seconds"]),
             )
             pin = await cur.fetchone()
             pinned_id = pin["deployment"] if pin else None

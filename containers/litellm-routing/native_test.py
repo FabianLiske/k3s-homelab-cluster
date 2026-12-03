@@ -136,6 +136,28 @@ def check_session_budget_settlement():
     print("PASS session budget uses settled charges and keeps unknown-cost reservations", flush=True)
 
 
+def check_continuation_after_idle(key, other_key):
+    set_quota(90)
+    for session in ("old-context", "old-affinity"):
+        invoke(key, ROLE, "chat/completions", CHAT, 200, "paid", session=session)
+    with psycopg.connect(environ["DATABASE_URL"], dbname="litellm_routing") as db:
+        db.execute(
+            "UPDATE llm_routing.attempt SET admitted_at = admitted_at - interval '58 minutes' "
+            "WHERE id IN (SELECT id FROM llm_routing.attempt ORDER BY admitted_at DESC LIMIT 2)"
+        )
+    set_quota()
+    opaque = {**CHAT, "messages": [
+        {"role": "user", "content": "Hi"},
+        {"role": "assistant", "content": "Paid answer", "reasoning_details": [{"type": "reasoning.text", "text": "fixture"}]},
+        {"role": "user", "content": "Follow up"},
+    ]}
+    reply = invoke(other_key, ROLE, "chat/completions", opaque, 409, session="old-context")
+    assert "continuation_session_required" in reply, reply
+    invoke(key, ROLE, "chat/completions", opaque, 200, "paid", session="old-context")
+    invoke(key, ROLE, "chat/completions", CHAT, 200, "codex", session="old-affinity")
+    print("PASS 58-minute-old continuation stays on its provider and text affinity expires", flush=True)
+
+
 def checks():
     keys = []
     roles = [role for role, *_ in ROLES]
@@ -232,6 +254,7 @@ def checks():
     result = rows()
     assert len({row[2] for row in result}) == 4 and len({row[3] for row in result if row[3]}) > 2, result
     print(f"PASS durable admissions={len(result)} separate consumers=4", flush=True)
+    check_continuation_after_idle(key, keys[1])
     set_quota()
     ARRIVALS.clear()
     conn = http.client.HTTPConnection("127.0.0.1", 18400, timeout=15)
