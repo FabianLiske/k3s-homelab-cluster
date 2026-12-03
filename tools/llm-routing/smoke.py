@@ -91,9 +91,10 @@ async def routed_checks(key, model=None, provider=None, *, tool=False):
             if mapping:
                 require(mapping["active"] and config["codex_models"][mapping["codex"]]["available"],
                         "The requested role has no active Codex target")
-            threshold = mapping["threshold"] if mapping else 100
-            reason = quota_denial(row["observation"], time.time(), os.environ["ROUTING_ACCOUNT_SHA256"], threshold,
-                                  config["stale_seconds"])
+            five_hour_threshold = mapping["five_hour_threshold"] if mapping else 100
+            weekly_threshold = mapping["weekly_threshold"] if mapping else 100
+            reason = quota_denial(row["observation"], time.time(), os.environ["ROUTING_ACCOUNT_SHA256"],
+                                  five_hour_threshold, config["stale_seconds"], weekly_threshold=weekly_threshold)
             require(reason is None, f"Codex would be ineligible before inference: {reason}")
 
         suffix = uuid.uuid4().hex

@@ -25,9 +25,10 @@ class Candidate:
     id: str
     model: str
     provider: str
-    threshold: float
+    five_hour_threshold: float
     price: dict | None = None
     legacy_id: str | None = None
+    weekly_threshold: float | None = None
 
 
 @dataclass
@@ -58,7 +59,7 @@ def scope(secret, domain, value):
     return hmac.new(secret.encode(), f"{domain}\0{value}".encode(), hashlib.sha256).hexdigest()
 
 
-def quota_denial(observation, now, expected, threshold, max_age):
+def quota_denial(observation, now, expected, five_hour_threshold, max_age, *, weekly_threshold=None):
     try:
         if observation["status"] != "ok":
             return "quota_unavailable"
@@ -85,7 +86,11 @@ def quota_denial(observation, now, expected, threshold, max_age):
                 return "quota_reset_pending"
         if bucket["blocked"]:
             return "quota_blocked"
-        for duration, reason in (("300", "quota_five_hour"), ("10080", "quota_weekly")):
+        thresholds = (
+            ("300", "quota_five_hour", five_hour_threshold),
+            ("10080", "quota_weekly", five_hour_threshold if weekly_threshold is None else weekly_threshold),
+        )
+        for duration, reason, threshold in thresholds:
             if bucket["windows"][duration]["used_percent"] >= threshold:
                 return reason
     except (KeyError, TypeError, OverflowError):
@@ -137,7 +142,8 @@ async def codex_denial(cur, start, config, candidate, expected, tokens):
     if not sample:
         return "quota_unavailable"
     reason = quota_denial(sample["observation"], start.timestamp(), expected,
-                          candidate.threshold, config["stale_seconds"])
+                          candidate.five_hour_threshold, config["stale_seconds"],
+                          weekly_threshold=candidate.weekly_threshold)
     if reason:
         return reason
     await cur.execute(

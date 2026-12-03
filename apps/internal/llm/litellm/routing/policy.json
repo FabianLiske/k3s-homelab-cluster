@@ -24,10 +24,22 @@
     "external/openrouter/solar-mini-4-5"
   ],
   "roles": {
-    "agent/supervisor": {"codex": "external/codex/gpt-6.2-sol", "paid": "external/openrouter/glm-5.3", "threshold": 90, "active": true},
-    "agent/coder": {"codex": "external/codex/gpt-6.1-terra", "paid": "external/openrouter/deepseek-v4.1-flash-1017", "threshold": 80, "active": true},
-    "agent/worker": {"codex": "external/codex/gpt-6-luna", "paid": "external/openrouter/glm-5.3-flash", "threshold": 60, "active": true},
-    "agent/lightweight": {"codex": "external/codex/gpt-6-luna", "paid": "external/openrouter/solar-mini-4-5", "threshold": 40, "active": true}
+    "agent/supervisor": {
+      "codex": "external/codex/gpt-6.2-sol", "paid": "external/openrouter/glm-5.3",
+      "five_hour_threshold": 80, "weekly_threshold": 90, "active": true
+    },
+    "agent/coder": {
+      "codex": "external/codex/gpt-6.1-terra", "paid": "external/openrouter/deepseek-v4.1-flash-1017",
+      "five_hour_threshold": 90, "weekly_threshold": 80, "active": true
+    },
+    "agent/worker": {
+      "codex": "external/codex/gpt-6-luna", "paid": "external/openrouter/glm-5.3-flash",
+      "five_hour_threshold": 90, "weekly_threshold": 60, "active": true
+    },
+    "agent/lightweight": {
+      "codex": "external/codex/gpt-6-luna", "paid": "external/openrouter/solar-mini-4-5",
+      "five_hour_threshold": 90, "weekly_threshold": 40, "active": true
+    }
   },
   "profiles": {
     "default": {

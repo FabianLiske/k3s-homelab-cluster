@@ -28,13 +28,13 @@ ACCOUNT = hashlib.sha256(b"fixture-account").hexdigest()
 CHAT = {"messages": [{"role": "user", "content": "Hi"}], "max_tokens": 64}
 RESPONSES = {"input": "Hi", "max_output_tokens": 64}
 ROLES = (
-    (ROLE, CODEX, "chatgpt/gpt-6.2-sol", PAID, "openrouter/z-ai/glm-5.3", 90),
+    (ROLE, CODEX, "chatgpt/gpt-6.2-sol", PAID, "openrouter/z-ai/glm-5.3", 80, 90),
     ("agent/coder", "external/codex/gpt-6.1-terra", "chatgpt/gpt-6.1-terra",
-     "external/openrouter/deepseek-v4.1-flash-1017", "openrouter/deepseek/deepseek-v4.1-flash-1017", 80),
+     "external/openrouter/deepseek-v4.1-flash-1017", "openrouter/deepseek/deepseek-v4.1-flash-1017", 90, 80),
     ("agent/worker", "external/codex/gpt-6-luna", "chatgpt/gpt-6-luna",
-     "external/openrouter/glm-5.3-flash", "openrouter/z-ai/glm-5.3-flash", 60),
+     "external/openrouter/glm-5.3-flash", "openrouter/z-ai/glm-5.3-flash", 90, 60),
     ("agent/lightweight", "external/codex/gpt-6-luna", "chatgpt/gpt-6-luna",
-     "external/openrouter/solar-mini-4-5", "openrouter/upstage/solar-mini-4-5", 40),
+     "external/openrouter/solar-mini-4-5", "openrouter/upstage/solar-mini-4-5", 90, 40),
 )
 
 
@@ -139,7 +139,7 @@ def check_session_budget_settlement():
 def checks():
     keys = []
     roles = [role for role, *_ in ROLES]
-    manual_models = sorted({ASTRA} | {alias for _, codex, _, paid, _, _ in ROLES for alias in (codex, paid)})
+    manual_models = sorted({ASTRA} | {alias for _, codex, _, paid, *_ in ROLES for alias in (codex, paid)})
     status, result = request("/model/info", key=MASTER)
     assert status == 200, (status, result[:1000])
     groups = {}
@@ -147,7 +147,7 @@ def checks():
         groups.setdefault(entry["model_name"], set()).add(
             (entry["model_info"]["id"], entry["litellm_params"]["model"])
         )
-    for role, codex, primary, paid, fallback, _ in ROLES:
+    for role, codex, primary, paid, fallback, *_ in ROLES:
         assert groups[role] == {(deployment_id(role, "codex"), primary), (deployment_id(role, "openrouter"), fallback)}
         assert groups[codex] == {(deployment_id(codex, "codex"), primary)}
         assert groups[paid] == {(deployment_id(paid, "openrouter"), fallback)}
@@ -183,13 +183,13 @@ def checks():
     reply = invoke(key, ROLE, "responses", {**RESPONSES, "tools": [{"type": "function", **tool}], "stream": True},
                    200, "codex", session="tools-responses")
     assert "lookup" in reply and "call_probe" in reply
-    for role, codex, primary, paid, fallback, threshold in ROLES:
-        set_quota()
+    for role, codex, primary, paid, fallback, five_hour, weekly in ROLES:
+        set_quota(five_hour - 1)
         invoke(key, role, "chat/completions", CHAT, 200, "codex", session=role)
         assert WIRE[0]["model"] == primary.removeprefix("chatgpt/"), WIRE
         invoke(key, codex, "responses", RESPONSES, 200, "codex", session=codex)
         assert WIRE[0]["model"] == primary.removeprefix("chatgpt/"), WIRE
-        set_quota(threshold)
+        set_quota(five_hour)
         invoke(key, role, "chat/completions", CHAT, 200, "paid", session=role)
         assert WIRE[0]["model"] == fallback.removeprefix("openrouter/"), WIRE
         with psycopg.connect(environ["DATABASE_URL"], dbname="litellm_routing") as db:
@@ -200,6 +200,11 @@ def checks():
         invoke(key, role, "chat/completions", CHAT, 200, "paid", session=role)
         invoke(key, paid, "chat/completions", CHAT, 200, "paid", session=paid)
         assert WIRE[0]["model"] == fallback.removeprefix("openrouter/"), WIRE
+        set_quota(weekly=weekly - 1)
+        invoke(key, role, "responses", RESPONSES, 200, "codex", session=f"weekly-{role}")
+        set_quota(weekly=weekly)
+        invoke(key, role, "responses", RESPONSES, 200, "paid", session=f"weekly-{role}")
+        print(f"PASS {role} cutover at {five_hour}% five-hour or {weekly}% weekly usage", flush=True)
     set_quota()
     invoke(key, ASTRA, "responses", RESPONSES, 200, "codex", session="astra")
     invoke(key, "external/supervisor", "responses", RESPONSES, 200, "codex", session="legacy")

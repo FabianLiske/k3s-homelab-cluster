@@ -39,7 +39,10 @@ def read_config(path=CONFIG_PATH):
         require(alias.startswith("agent/") and role["paid"] in config["paid_models"], f"Invalid role: {alias}")
         codex = config["codex_models"][role["codex"]]
         require(not codex["manual_only"], f"Manual-only Codex model assigned to role: {alias}")
-        require(type(role["active"]) is bool and 0 < role["threshold"] <= 100, f"Invalid quota threshold: {alias}")
+        require(type(role["active"]) is bool, f"Invalid role activation: {alias}")
+        for field in ("five_hour_threshold", "weekly_threshold"):
+            threshold = role.setdefault(field, role.get("threshold"))
+            require(type(threshold) in (int, float) and 0 < threshold <= 100, f"Invalid {field}: {alias}")
     require("default" in config["profiles"], "Default workload profile required")
     for profile in config["profiles"].values():
         for limit in ("token_units_per_minute", "token_units_per_hour", "requests_per_minute", "requests_per_hour",

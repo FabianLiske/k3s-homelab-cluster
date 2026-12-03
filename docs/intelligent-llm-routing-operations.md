@@ -4,13 +4,13 @@ The production implementation uses the existing LiteLLM service, OAuth inference
 
 ## Model catalog
 
-| Alias | Codex OAuth target | OpenRouter target | Threshold in either quota window |
-| --- | --- | --- | ---: |
-| `agent/supervisor` | `chatgpt/gpt-6.2-sol` | `z-ai/glm-5.3` | 90% |
-| `agent/coder` | `chatgpt/gpt-6.1-terra` | `deepseek/deepseek-v4.1-flash-1017` | 80% |
-| `agent/worker` | `chatgpt/gpt-6-luna` | `z-ai/glm-5.3-flash` | 60% |
-| `agent/lightweight` | `chatgpt/gpt-6-luna` | `upstage/solar-mini-4-5` | 40% |
-| `agent/decision` | Static role | `typesafe/jev-1.14` | |
+| Alias | Codex OAuth target | OpenRouter target | Five-hour usage | Weekly usage |
+| --- | --- | --- | ---: | ---: |
+| `agent/supervisor` | `chatgpt/gpt-6.2-sol` | `z-ai/glm-5.3` | 80% | 90% |
+| `agent/coder` | `chatgpt/gpt-6.1-terra` | `deepseek/deepseek-v4.1-flash-1017` | 90% | 80% |
+| `agent/worker` | `chatgpt/gpt-6-luna` | `z-ai/glm-5.3-flash` | 90% | 60% |
+| `agent/lightweight` | `chatgpt/gpt-6-luna` | `upstage/solar-mini-4-5` | 90% | 40% |
+| `agent/decision` | Static role | `typesafe/jev-1.14` | | |
 
 The authenticated Codex endpoint completed requests for the exact upstream IDs `gpt-6.1-terra` and `gpt-6-luna`. They are also available for manual selection as `external/codex/gpt-6.1-terra` and `external/codex/gpt-6-luna`. Astra is available for explicit selection only. `external/supervisor` remains an explicit Sol synonym. The explicit `external/openrouter/*` names and `agent/decision` remain in the catalog.
 
@@ -18,7 +18,7 @@ The authenticated Codex endpoint completed requests for the exact upstream IDs `
 
 LiteLLM loads its model catalog directly from the [gateway ConfigMap](../apps/internal/llm/litellm/configmap.yaml). Each managed `external/...` alias has one deployment, and each dynamic `agent/...` group has a Codex and an OpenRouter deployment. Each alias can be granted independently to a LiteLLM virtual key. A grant on the agent alias permits the callback to choose either deployment in that group. [`policy.json`](../apps/internal/llm/litellm/routing/policy.json) holds quota thresholds, model eligibility and usage protection settings. Update the deployment's config revision when editing the gateway ConfigMap so the gateway reloads it. The PostgreSQL transaction selects and reserves one candidate, and the final LiteLLM hook checks the same permit on each invocation, including during protocol translation.
 
-Both the 300-minute and 10,080-minute Codex windows must match the configured workspace, be under the role threshold and have a future reset time. Snapshots become stale after 180 seconds. After a reset, new Codex admissions wait for the next valid observation. Manual Codex aliases use the account limit of 100%, the same snapshot verification and the shared concurrency and rate controls. They never select OpenRouter. A transient Codex failure can cool the account down for subsequent requests. The gateway makes one upstream attempt per request. A started response is never replayed to the other provider.
+Both Codex windows must match the configured workspace and have a future reset time. Codex is eligible while the used percentage is below the role's threshold in each window. Reaching either window's threshold excludes Codex. Snapshots become stale after 180 seconds. After a reset, new Codex admissions wait for the next valid observation. Manual Codex aliases use the account limit of 100%, the same snapshot verification and the shared concurrency and rate controls. They never select OpenRouter. A transient Codex failure can cool the account down for subsequent requests. The gateway makes one upstream attempt per request. A started response is never replayed to the other provider.
 
 For Chat Completions and Responses, callable function tools and portable text history are supported. The gateway binds recognized run or session identifiers to the authenticated consumer and uses the last completed route for 30 minutes. Stable IDs are optional for ordinary text requests. Provider-specific continuation on a dynamic role requires a recent session pin and a still-eligible provider. If that provider loses quota or capacity, the request fails rather than transferring opaque state. Media is admitted only on a Codex route in the initial policy. Use explicit aliases for provider-specific behavior that the gateway can safely meter. `agent/decision`, embeddings and the local model use the existing paths.
 

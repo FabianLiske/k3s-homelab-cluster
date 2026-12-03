@@ -146,7 +146,7 @@ def validate_body(original, headers, call_type):
     return length + 4096, output[0] if output else config["default_output_tokens"], fields
 
 
-def catalog_candidate(healthy, role, provider, threshold, legacy_id=None):
+def catalog_candidate(healthy, role, provider, five_hour_threshold=100, *, weekly_threshold=None, legacy_id=None):
     target = deployment_id(role, provider)
     if target not in healthy:
         return None
@@ -162,13 +162,13 @@ def catalog_candidate(healthy, role, provider, threshold, legacy_id=None):
             raise Denied("invalid_paid_deployment", 503)
     elif not model.startswith("chatgpt/"):
         raise Denied("invalid_codex_deployment", 503)
-    return Candidate(target, model, provider, threshold, price, legacy_id)
+    return Candidate(target, model, provider, five_hour_threshold, price, legacy_id, weekly_threshold)
 
 
 def build_candidates(role, healthy):
     pair = config["roles"].get(role)
     if pair:
-        codex, paid, threshold = pair["codex"], pair["paid"], pair["threshold"]
+        codex, paid = pair["codex"], pair["paid"]
         reason = "preferred" if pair["active"] else "role_inactive"
         if not pair["active"] or not config["codex_models"][codex]["available"]:
             if pair["active"]:
@@ -177,17 +177,18 @@ def build_candidates(role, healthy):
     else:
         codex = role if role in config["codex_models"] else None
         paid = role if role in config["paid_models"] else None
-        threshold, reason = 100, "explicit"
+        reason = "explicit"
     candidates = []
     if codex and config["codex_models"][codex]["available"]:
-        primary = catalog_candidate(healthy, role, "codex", threshold)
+        thresholds = {field: pair[field] for field in ("five_hour_threshold", "weekly_threshold")} if pair else {}
+        primary = catalog_candidate(healthy, role, "codex", **thresholds)
         if primary:
             candidates.append(primary)
         else:
             reason = "provider_unavailable"
     if paid:
         legacy_id = deployment_id(paid, "openrouter") if pair else None
-        fallback = catalog_candidate(healthy, role, "openrouter", 0, legacy_id)
+        fallback = catalog_candidate(healthy, role, "openrouter", legacy_id=legacy_id)
         if fallback:
             candidates.append(fallback)
     return candidates, reason if candidates else "provider_unavailable"
