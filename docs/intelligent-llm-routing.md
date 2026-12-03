@@ -1,6 +1,6 @@
 # Intelligent LLM routing and usage protection
 
-The [operations runbook](intelligent-llm-routing-operations.md) describes the production implementation and its current model catalog. This document retains the design and validation history.
+The [operations runbook](intelligent-llm-routing-operations.md) describes the production implementation and its current model catalog. This document retains the design and validation history. The deployed architecture uses one LiteLLM callback, a persistent App Server collector and a dedicated schema and database on the existing PostgreSQL server. The live rollout and observed model availability are recorded in the [validation report](intelligent-llm-routing-validation.md).
 
 Design for the homelab LiteLLM gateway, researched 2026-12-03. See the [implementation plan](intelligent-llm-routing-implementation.md) for the policy contract, state model, tests and rollout gates.
 

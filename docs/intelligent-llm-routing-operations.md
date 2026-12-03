@@ -73,7 +73,7 @@ An already authorized independent App Server session can initialize an empty col
 
 ## Deployment and rollback
 
-The first production deployment on December 3, 2026 used separate collector and gateway GitOps stages. The collector stage reached healthy Flux status at `5c8deab`. The supervisor pilot activated at `ba94bdb` after the collector had written a fresh account-bound observation. The source and image digests are recorded in the Flux-managed deployments.
+The first production deployment on December 3, 2026 used separate collector and gateway GitOps stages. The collector stage reached healthy Flux status at `5c8deab`. The supervisor pilot activated at `ba94bdb` after the collector had written a fresh account-bound observation. Flux enabled the remaining role policies at `0ab1fbf` after the live supervisor fallback and post-reset return to Codex passed. The source and image digests are recorded in the Flux-managed deployments.
 
 GitHub Actions publishes gateway and collector images from the routing source. Pin each published digest in Kubernetes before activating it. Build the apps and monitoring Kustomizations and run the [native isolated test](../containers/litellm-routing/run-native-tests.sh) on the candidate gateway image. Roll out the additive PostgreSQL job, collector and scrape target first. Wait for the database job to finish and the collector to publish fresh state before switching the gateway. Enable Codex selection for `agent/supervisor` first. Use an isolated synthetic quota fixture or a short reviewed threshold change for fallback checks.
 

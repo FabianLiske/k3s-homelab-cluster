@@ -10,6 +10,8 @@ Flux reconciled the collector, quota database and monitoring stage at `5c8deab` 
 
 The five-hour window crossed the configured 90% supervisor threshold during the rollout. A new supervisor session completed one streamed call on GLM 5.3 with rejection reason `quota_five_hour` for the Codex candidate. Manual Sol and Astra streamed through Codex while the role threshold was exceeded, and Sol emitted the requested function call. Coder, worker and lightweight reached their configured DeepSeek, GLM Flash and Solar OpenRouter deployments. The manual GLM 5.3 alias used OpenRouter explicitly. The output cap rejected an oversized output limit before dispatch and produced a matching Prometheus rejection series.
 
+After the natural five-hour reset, a new supervisor session returned to Codex and completed its streamed function call. Flux then enabled eligibility checks for all four roles at `0ab1fbf`. The replacement gateway pod loaded the final policy, preserved the nine previously settled verification rows and successfully admitted a new supervisor Codex call and a worker OpenRouter fallback. Open WebUI used its existing restricted key to discover its two permitted aliases and obtain a 1,024-dimensional embedding through the existing cluster endpoint.
+
 Prometheus received the quota, reset, route decision and provider token metrics. Each of the six paid verification attempts reported a realized cost in the admission ledger. The native spend series did not capture those Responses costs. The new Grafana cost panels use the routing callback's provider-reported counter and the original native panels remain available.
 
 ## Isolated production candidate verification on 2026-12-03

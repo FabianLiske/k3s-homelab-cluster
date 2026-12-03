@@ -6,7 +6,7 @@ See the [architecture and research](intelligent-llm-routing.md) for the observed
 
 ## Production rollout order
 
-The published images passed the isolated gateway and collector checks in the [validation report](intelligent-llm-routing-validation.md). Flux applied the additive collector, quota database and monitoring stage before the supervisor pilot. The collector recovered fresh observations after pod replacement using its existing PVC. The first production gateway rollout enabled the Codex pilot for `agent/supervisor`. The other functional aliases retain their configured OpenRouter routes while the exact requested Codex models remain absent from the account catalog. See the [operations runbook](intelligent-llm-routing-operations.md) for active defaults and rollback.
+The published images passed the isolated gateway and collector checks in the [validation report](intelligent-llm-routing-validation.md). Flux applied the additive collector, quota database and monitoring stage before the supervisor pilot. The collector recovered fresh observations after pod replacement using its existing PVC. The first production gateway rollout enabled the Codex pilot for `agent/supervisor`. The live pilot verified the five-hour threshold fallback and the return to Codex after reset. All four functional role policies are now enabled. Coder, worker and lightweight retain their configured OpenRouter routes while the exact requested Codex models remain absent from the account catalog. See the [operations runbook](intelligent-llm-routing-operations.md) for active defaults and rollback.
 
 ## MVP boundary
 
