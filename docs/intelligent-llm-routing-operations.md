@@ -75,4 +75,15 @@ An already authorized independent App Server session can initialize an empty col
 
 GitHub Actions publishes gateway and collector images from the routing source. Pin each published digest in Kubernetes before activating it. Build the apps and monitoring Kustomizations and run the [native isolated test](../containers/litellm-routing/run-native-tests.sh) on the candidate gateway image. Roll out the additive PostgreSQL job, collector and scrape target first. Wait for the database job to finish and the collector to publish fresh state before switching the gateway. Enable Codex selection for `agent/supervisor` first. Use an isolated synthetic quota fixture or a short reviewed threshold change for fallback checks.
 
+Run the [smoke check](../tools/llm-routing/smoke.py) from the repository root before and after the gateway rollout. The default checks gateway health, model discovery and MCP tool discovery. The `--routed` form also checks Astra discovery and the freshness and account binding of the stored quota snapshot.
+
+```bash
+kubectl -n svc-llm exec -i deploy/litellm -c litellm -- python - \
+  < tools/llm-routing/smoke.py
+kubectl -n svc-llm exec -i deploy/litellm -c litellm -- python - --routed \
+  < tools/llm-routing/smoke.py
+```
+
+To verify a selected route end to end, add `--model agent/supervisor --provider codex --tool` to the routed invocation. The script makes one capped streaming request with a short-lived virtual key, checks the requested function call and verifies the selected provider in the admission ledger. Use an explicit model alias to verify manual selection. An OpenRouter inference check incurs provider usage.
+
 For a policy regression, first disable the affected role’s Codex selection in `policy.json` and reconcile Flux apps. For a gateway regression, revert the gateway integration and activation commits on `main`, preserve the collector and database objects and reconcile Flux apps. The preceding gateway image can run against the original config, service, inference PVC and virtual keys. PostgreSQL routing data remains available for diagnosis after the revert. A rollback to the original gateway also restores its original routing behavior and relies on its native budget controls. Keep the collector PVC and SQL schema through rollback. After restoring PostgreSQL from backup, verify current reservations and the provider spend window before re-enabling managed routing.

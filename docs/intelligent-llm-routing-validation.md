@@ -16,6 +16,8 @@ The production source and GitOps manifests are prepared locally. The collector/d
 | Kubernetes and monitoring configuration | Kustomize rendered apps and monitoring. Kubernetes server-side dry run accepted the gateway and collector resources and dummy secrets with the production schema. SOPS decryption confirmed separate database identities and the shared binding. The production Prometheus version parsed the proposed scrape configuration with `promtool`. Existing dashboard panels were retained. |
 | Outstanding live checks | GHCR publication and Flux reconciliation, application workload rollout, production collection on the private PVC, Astra inference, functional aliases and fallbacks through the deployed gateway, consumer/MCP smoke tests and Grafana ingestion. Long-run automatic refresh across natural OAuth expiry remains an operational observation. |
 
+A read-only baseline on the current production gateway confirmed 14 existing model aliases and 61 discoverable tools across the five existing MCP integrations. Prometheus accepted all 14 staged dashboard expressions and returned five series for the historical OpenRouter spend query. The [rollout smoke check](../tools/llm-routing/smoke.py) verified one ledger entry per streamed request through the packaged gateway with disposable PostgreSQL and simulated upstreams for supervisor Codex tool calling, manual Astra and explicit OpenRouter. Those simulated requests did not establish live inference on the new routes.
+
 
 ## Results
 
