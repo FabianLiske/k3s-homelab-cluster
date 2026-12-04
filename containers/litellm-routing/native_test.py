@@ -186,6 +186,27 @@ def check_session_budget_settlement():
     print("PASS session budget uses settled charges and keeps unknown-cost reservations", flush=True)
 
 
+def check_token_budget_settlement():
+    terra = "external/codex/gpt-6.1-terra"
+    status, result = request("/key/generate", {"models": [terra, PAID], "key_alias": "token-spend-fixture"}, MASTER)
+    assert status == 200, (status, result[:1000])
+    key = json.loads(result)["key"]
+    set_quota()
+    invoke(key, terra, "responses", RESPONSES, 200, "codex")
+    invoke(key, PAID, "responses", RESPONSES, 200, "paid")
+    with psycopg.connect(environ["DATABASE_URL"], dbname="litellm_routing") as db:
+        recent = db.execute(
+            "SELECT id, token_units, actual_tokens FROM llm_routing.attempt ORDER BY admitted_at DESC LIMIT 2"
+        ).fetchall()
+        assert sum(row[1] for row in recent) > 5000
+        assert sum(row[2] for row in recent) < 5000
+        db.execute("UPDATE llm_routing.attempt SET actual_tokens = NULL WHERE id = %s", (recent[0][0],))
+    for alias in (terra, PAID):
+        response = invoke(key, alias, "responses", RESPONSES, 429)
+        assert "llm_routing:token_units_per_hour" in response, response
+    print("PASS shared hourly token limit uses reported totals and keeps unknown-token reservations", flush=True)
+
+
 def check_continuation_after_idle(key, other_key):
     set_quota(90)
     for session in ("old-context", "old-affinity"):
@@ -405,6 +426,8 @@ def main():
     config["consumer_profiles"]["codex-rate-fixture"] = "codex-rate"
     config["profiles"]["session-spend"] = {**config["profiles"]["default"], "session_microusd": 3000}
     config["consumer_profiles"]["session-spend-fixture"] = "session-spend"
+    config["profiles"]["token-spend"] = {**config["profiles"]["default"], "token_units_per_hour": 5000, "codex_limits": {}}
+    config["consumer_profiles"]["token-spend-fixture"] = "token-spend"
     base = yaml.safe_load(yaml.safe_load(Path("/manifests/configmap.yaml").read_text())["data"]["config.yaml"])
     base.pop("mcp_servers", None)
     base["general_settings"]["proxy_batch_write_at"] = 1
@@ -436,6 +459,7 @@ def main():
                 key, low = checks()
                 check_session_budget_settlement()
                 check_codex_profile_limits()
+                check_token_budget_settlement()
                 gateway.terminate()
                 gateway.wait(timeout=20)
                 gateway = subprocess.Popen(command, env=env, stdout=handle, stderr=subprocess.STDOUT)

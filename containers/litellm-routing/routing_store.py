@@ -105,13 +105,13 @@ async def usage(db, consumer, session, start):
         await cur.execute(
             """SELECT count(*) FILTER (WHERE admitted_at >= %s - interval '1 minute') AS requests_per_minute,
                       count(*) FILTER (WHERE admitted_at >= %s - interval '1 hour') AS requests_per_hour,
-                      coalesce(sum(greatest(token_units,actual_tokens)) FILTER
+                      coalesce(sum(coalesce(actual_tokens,token_units)) FILTER
                         (WHERE admitted_at >= %s - interval '1 minute'), 0) AS token_units_per_minute,
-                      coalesce(sum(greatest(token_units,actual_tokens)) FILTER
+                      coalesce(sum(coalesce(actual_tokens,token_units)) FILTER
                         (WHERE admitted_at >= %s - interval '1 hour'), 0) AS token_units_per_hour,
                       coalesce(sum(coalesce(actual_microusd,reserved_microusd)), 0) AS microusd_per_day,
                       count(*) FILTER (WHERE session = %s) AS session_requests,
-                      coalesce(sum(greatest(token_units,actual_tokens)) FILTER (WHERE session = %s), 0) AS session_token_units,
+                      coalesce(sum(coalesce(actual_tokens,token_units)) FILTER (WHERE session = %s), 0) AS session_token_units,
                       coalesce(sum(coalesce(actual_microusd,reserved_microusd)) FILTER (WHERE session = %s), 0) AS session_microusd
                FROM llm_routing.attempt WHERE consumer = %s AND admitted_at >= %s - interval '1 day'""",
             (start, start, start, start, session, session, session, consumer, start),
@@ -158,7 +158,7 @@ async def codex_denial(cur, start, config, candidate, role, expected, tokens):
                   count(*) FILTER (WHERE lease_until > %s AND outcome IS DISTINCT FROM 'completed'
                                     AND deployment = ANY(%s)) AS model_pending,
                   count(*) FILTER (WHERE admitted_at >= %s - interval '1 minute') AS rpm,
-                  coalesce(sum(greatest(token_units,actual_tokens)) FILTER (WHERE admitted_at >= %s - interval '1 hour'),0) AS units,
+                  coalesce(sum(coalesce(actual_tokens,token_units)) FILTER (WHERE admitted_at >= %s - interval '1 hour'),0) AS units,
                   coalesce(bool_or(outcome = 'failed' AND settled_at > %s - make_interval(secs => %s)),false) AS cooling
            FROM llm_routing.attempt WHERE provider = 'codex' AND (admitted_at >= %s - interval '1 hour' OR lease_until > %s)""",
         (start, start, model_deployments, start, start, start, config["provider_cooldown_seconds"], start, start),
