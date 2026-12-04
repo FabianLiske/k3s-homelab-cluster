@@ -46,10 +46,15 @@ def read_config(path=CONFIG_PATH):
             threshold = role.setdefault(field, role.get("threshold"))
             require(type(threshold) in (int, float) and 0 < threshold <= 100, f"Invalid {field}: {alias}")
     require("default" in config["profiles"], "Default workload profile required")
+    throughput_limits = ("token_units_per_minute", "token_units_per_hour", "requests_per_minute", "requests_per_hour",
+                         "session_token_units", "session_requests")
     for profile in config["profiles"].values():
-        for limit in ("token_units_per_minute", "token_units_per_hour", "requests_per_minute", "requests_per_hour",
-                      "microusd_per_day", "session_token_units", "session_requests", "session_microusd"):
+        for limit in (*throughput_limits, "microusd_per_day", "session_microusd"):
             require(type(profile[limit]) is int and profile[limit] > 0, f"Invalid profile limit: {limit}")
+        codex_limits = profile.get("codex_limits", {})
+        require(isinstance(codex_limits, dict), "Codex limits must be an object")
+        for limit, value in codex_limits.items():
+            require(limit in throughput_limits and type(value) is int and value > 0, f"Invalid Codex limit: {limit}")
         require(0 < profile["warning_fraction"] < 1, "Invalid warning fraction")
     for alias in config.get("consumer_profiles", {}).values():
         require(alias in config["profiles"], f"Unknown profile: {alias}")

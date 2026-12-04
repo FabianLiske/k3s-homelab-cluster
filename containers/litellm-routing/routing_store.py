@@ -178,6 +178,7 @@ async def codex_denial(cur, start, config, candidate, role, expected, tokens):
 async def reserve(config, candidates, consumer, session, role, profile, expected, input_units, output_limit, reason, needs_pin):
     request_id = uuid4()
     tokens = input_units + output_limit
+    profile_limits = config["profiles"][profile]
     async with await connect("gateway") as db, db.cursor() as cur:
         await cur.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_ID,))
         await cur.execute("SELECT clock_timestamp() AS ts")
@@ -210,11 +211,13 @@ async def reserve(config, candidates, consumer, session, role, profile, expected
             raise Denied("continuation_session_required", 409)
         for candidate in candidates:
             cost = 0
+            candidate_limits = profile_limits
             if candidate.provider == "codex":
                 denied = await codex_denial(cur, start, config, candidate, role, expected, tokens)
                 if denied:
                     reason = denied
                     continue
+                candidate_limits = {**profile_limits, **profile_limits.get("codex_limits", {})}
             else:
                 cost = math.ceil(input_units * candidate.price["prompt"] + output_limit * candidate.price["completion"])
                 await cur.execute(
@@ -228,7 +231,7 @@ async def reserve(config, candidates, consumer, session, role, profile, expected
                         continue
                     raise Denied("global_microusd_per_day")
             try:
-                warnings = limits(config["profiles"][profile], used, session, tokens, cost)
+                warnings = limits(candidate_limits, used, session, tokens, cost)
             except Denied as exc:
                 if reason == "session_affinity" and "microusd" in exc.reason:
                     reason = "paid_limit_return_to_codex"

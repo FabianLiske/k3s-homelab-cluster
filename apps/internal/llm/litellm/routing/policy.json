@@ -7,14 +7,14 @@
   "max_request_bytes": 2097152,
   "max_output_tokens": 64000,
   "default_output_tokens": 16384,
-  "codex_parallel": 4,
-  "codex_requests_per_minute": 35,
-  "codex_token_units_per_hour": 42000000,
+  "codex_parallel": 8,
+  "codex_requests_per_minute": 150,
+  "codex_token_units_per_hour": 160000000,
   "global_microusd_per_day": 15000000,
   "codex_models": {
     "external/codex/gpt-6.2-sol": {"available": true, "manual_only": false, "max_parallel_requests": 1},
-    "external/codex/gpt-6.1-terra": {"available": true, "manual_only": false, "max_parallel_requests": 2},
-    "external/codex/gpt-6-luna": {"available": true, "manual_only": false, "max_parallel_requests": 3},
+    "external/codex/gpt-6.1-terra": {"available": true, "manual_only": false, "max_parallel_requests": 4},
+    "external/codex/gpt-6-luna": {"available": true, "manual_only": false, "max_parallel_requests": 6},
     "external/codex/gpt-6.2-astra": {"available": true, "manual_only": true, "max_parallel_requests": 1}
   },
   "paid_models": [
@@ -46,7 +46,12 @@
       "token_units_per_minute": 8000000, "token_units_per_hour": 50000000,
       "requests_per_minute": 90, "requests_per_hour": 1200,
       "microusd_per_day": 8000000, "session_token_units": 35000000,
-      "session_requests": 600, "session_microusd": 4000000, "warning_fraction": 0.75
+      "session_requests": 600, "session_microusd": 4000000, "warning_fraction": 0.75,
+      "codex_limits": {
+        "token_units_per_minute": 24000000, "token_units_per_hour": 160000000,
+        "requests_per_minute": 150, "requests_per_hour": 3600,
+        "session_token_units": 160000000, "session_requests": 2400
+      }
     }
   },
   "consumer_profiles": {}

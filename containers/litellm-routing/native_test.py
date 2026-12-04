@@ -218,7 +218,7 @@ def check_codex_parallelism(key):
         status, response = request("/v1/responses", {"model": alias, **RESPONSES}, key, session=uuid4().hex)
         assert status == 429 and f"llm_routing:{reason}" in response, (alias, status, response)
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         def start(alias, model):
             pending = pool.submit(request, "/v1/responses", {"model": alias, **payload},
                                   key, session=uuid4().hex)
@@ -231,18 +231,33 @@ def check_codex_parallelism(key):
                 if scenario == "sol-and-terra":
                     calls = [start(ROLE, "gpt-6.2-sol")]
                     blocked(CODEX, "codex_model_concurrency")
-                    calls.extend([start("agent/coder", "gpt-6.1-terra"), start(terra, "gpt-6.1-terra")])
+                    calls.extend(start(alias, "gpt-6.1-terra") for alias in ("agent/coder", terra) * 2)
                     blocked(terra, "codex_model_concurrency")
-                    calls.append(start("agent/worker", "gpt-6-luna"))
+                    calls.extend(start("agent/worker", "gpt-6-luna") for _ in range(3))
                 else:
-                    calls = [start(alias, "gpt-6-luna") for alias in ("agent/worker", "agent/lightweight", luna)]
+                    calls = [start(alias, "gpt-6-luna") for alias in ("agent/worker", "agent/lightweight", luna) * 2]
                     blocked(luna, "codex_model_concurrency")
-                    calls.append(start(terra, "gpt-6.1-terra"))
+                    calls.extend(start(terra, "gpt-6.1-terra") for _ in range(2))
                 blocked(ASTRA, "codex_concurrency")
             finally:
                 WireProbe.release.set()
             assert all(pending.result()[0] == 200 for pending in calls)
-    print("PASS shared model caps across direct and agent aliases and four-request account limit", flush=True)
+    print("PASS Terra 4, Luna 6, and eight-request account limit across direct and agent aliases", flush=True)
+
+
+def check_codex_profile_limits():
+    terra = "external/codex/gpt-6.1-terra"
+    status, result = request("/key/generate", {"models": [terra, PAID], "key_alias": "codex-rate-fixture"}, MASTER)
+    assert status == 200, status
+    key = json.loads(result)["key"]
+    set_quota()
+    for _ in range(2):
+        invoke(key, terra, "responses", RESPONSES, 200, "codex")
+    response = invoke(key, terra, "responses", RESPONSES, 429)
+    assert "llm_routing:requests_per_minute" in response, response
+    response = invoke(key, PAID, "responses", RESPONSES, 429)
+    assert "llm_routing:requests_per_minute" in response, response
+    print("PASS Codex throughput override applies only to Codex admissions", flush=True)
 
 
 def checks():
@@ -381,11 +396,13 @@ def wait_for_gateway(gateway):
 def main():
     check_oauth_refresh()
     config = read_config(Path("/manifests/routing/policy.json"))
-    config["codex_requests_per_minute"] = 100
     for role in config["roles"].values():
         role["active"] = True
     config["profiles"]["fixture"] = {**config["profiles"]["default"], "requests_per_minute": 2}
     config["consumer_profiles"]["limited-fixture"] = "fixture"
+    config["profiles"]["codex-rate"] = {**config["profiles"]["default"], "requests_per_minute": 1,
+                                        "codex_limits": {"requests_per_minute": 2}}
+    config["consumer_profiles"]["codex-rate-fixture"] = "codex-rate"
     config["profiles"]["session-spend"] = {**config["profiles"]["default"], "session_microusd": 3000}
     config["consumer_profiles"]["session-spend-fixture"] = "session-spend"
     base = yaml.safe_load(yaml.safe_load(Path("/manifests/configmap.yaml").read_text())["data"]["config.yaml"])
@@ -418,6 +435,7 @@ def main():
                 wait_for_gateway(gateway)
                 key, low = checks()
                 check_session_budget_settlement()
+                check_codex_profile_limits()
                 gateway.terminate()
                 gateway.wait(timeout=20)
                 gateway = subprocess.Popen(command, env=env, stdout=handle, stderr=subprocess.STDOUT)
