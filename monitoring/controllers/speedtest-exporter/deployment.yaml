@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: speedtest-exporter
-          image: ghcr.io/miguelndecarvalho/speedtest-exporter:latest
+          image: ghcr.io/miguelndecarvalho/speedtest-exporter:v3.5.4
           ports:
             - containerPort: 9798
               name: metrics

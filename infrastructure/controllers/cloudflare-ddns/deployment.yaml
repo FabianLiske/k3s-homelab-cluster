@@ -17,7 +17,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: ddns
-          image: favonia/cloudflare-ddns:latest
+          image: favonia/cloudflare-ddns:1.18.0
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsUser: 1000
