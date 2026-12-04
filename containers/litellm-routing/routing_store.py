@@ -13,6 +13,8 @@ from routing_config import deployment_id
 
 LOCK_ID = 63795014510493
 QUOTA_WINDOWS = {"300": 18_000, "10080": 604_800}
+THROUGHPUT_BYTES_PER_TOKEN = 4
+PRICED_BYTES_PER_TOKEN = 2
 
 
 class Denied(Exception):
@@ -175,9 +177,9 @@ async def codex_denial(cur, start, config, candidate, role, expected, tokens):
     return None
 
 
-async def reserve(config, candidates, consumer, session, role, profile, expected, input_units, output_limit, reason, needs_pin):
+async def reserve(config, candidates, consumer, session, role, profile, expected, prompt_bytes, output_limit, reason, needs_pin):
     request_id = uuid4()
-    tokens = input_units + output_limit
+    tokens = math.ceil(prompt_bytes / THROUGHPUT_BYTES_PER_TOKEN) + output_limit
     profile_limits = config["profiles"][profile]
     async with await connect("gateway") as db, db.cursor() as cur:
         await cur.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_ID,))
@@ -219,7 +221,8 @@ async def reserve(config, candidates, consumer, session, role, profile, expected
                     continue
                 candidate_limits = {**profile_limits, **profile_limits.get("codex_limits", {})}
             else:
-                cost = math.ceil(input_units * candidate.price["prompt"] + output_limit * candidate.price["completion"])
+                priced_input = math.ceil(prompt_bytes / PRICED_BYTES_PER_TOKEN)
+                cost = math.ceil(priced_input * candidate.price["prompt"] + output_limit * candidate.price["completion"])
                 await cur.execute(
                     """SELECT coalesce(sum(coalesce(actual_microusd,reserved_microusd)),0) AS spend
                        FROM llm_routing.attempt WHERE provider = 'openrouter' AND admitted_at >= %s - interval '1 day'""",

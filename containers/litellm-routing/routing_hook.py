@@ -9,6 +9,7 @@ import re
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+import httpx
 import psycopg
 from fastapi import HTTPException
 from litellm.integrations.custom_logger import CustomLogger
@@ -24,7 +25,6 @@ config = read_config()
 identity_key = os.environ["ROUTING_IDENTITY_KEY"]
 account = os.environ["ROUTING_ACCOUNT_SHA256"]
 permit = ContextVar("routing_permit", default=None)
-BYTES_PER_TOKEN = 4  # Approximate UTF-8 bytes per token.
 CALLS = {"completion", "acompletion", "responses", "aresponses"}
 OVERRIDES = {
     "api_base", "base_url", "api_key", "custom_llm_provider", "chatgpt_auth_file", "extra_headers", "headers",
@@ -54,13 +54,14 @@ class Intent:
     profile: str
     consumer: str
     session: str | None
-    input_units: int
+    prompt_bytes: int
     output_limit: int
     opaque_state: bool
     media: bool
     owner: asyncio.Task
     admission: object = None
     lease_task: asyncio.Task | None = None
+    stream_usage: dict | None = None
 
 
 async def hold_codex_slot(intent):
@@ -143,8 +144,8 @@ def validate_body(original, headers, call_type):
         raise Denied("output_limit", 400)
     if len(set(output)) > 1:
         raise Denied("conflicting_output_limit", 400)
-    # Estimate tokens from request bytes plus adapter and envelope overhead.
-    return math.ceil((length + 4096) / BYTES_PER_TOKEN), output[0] if output else config["default_output_tokens"], fields
+    # Include adapter and envelope overhead in the estimates made at admission.
+    return length + 4096, output[0] if output else config["default_output_tokens"], fields
 
 
 def catalog_candidate(healthy, role, provider, five_hour_threshold=100, *, weekly_threshold=None, legacy_id=None):
@@ -233,14 +234,30 @@ def stream_event(chunk):
     return chunk if isinstance(chunk, dict) else {}
 
 
-async def finish(admission, outcome, response=None, zeroed=False):
+def error_usage(error):
+    body = getattr(error, "body", None)
+    if isinstance(body, dict) and isinstance(body.get("usage"), dict):
+        return body
+    response = getattr(error, "response", None)
+    if isinstance(response, httpx.Response) and response.is_stream_consumed:
+        try:
+            return response.json()
+        except (ValueError, httpx.ResponseNotRead):
+            pass
+    return None
+
+
+async def finish(admission, outcome, response=None, earlier_usage=None):
     provider = admission.candidate.provider
-    if zeroed:
-        token_count, cost = 0, 0
-    else:
-        token_count, cost = reported_usage(response)
-        if provider != "openrouter":
-            cost = None
+    token_count, cost = reported_usage(response)
+    if earlier_usage is not None:
+        earlier_tokens, earlier_cost = reported_usage(earlier_usage)
+        if token_count is None:
+            token_count = earlier_tokens
+        if cost is None:
+            cost = earlier_cost
+    if provider != "openrouter":
+        cost = None
     try:
         settled = await settle(admission, outcome, token_count, cost)
         if settled.rowcount and token_count is not None:
@@ -270,14 +287,14 @@ class Policy(CustomLogger):
             if proxy_request.get("caller_credential_fields"):
                 raise Denied("client_credential_override", 400)
             headers = {key.lower(): value for key, value in (proxy_request.get("headers") or {}).items()}
-            input_units, output_limit, fields = validate_body(original, headers, call_type)
+            prompt_bytes, output_limit, fields = validate_body(original, headers, call_type)
             consumer, profile, session = request_identity(user_api_key_dict, original, headers)
             context = {key: original[key] for key in ("messages", "input", "previous_response_id", "conversation") if key in original}
             mapping = config["roles"].get(role)
             can_switch = mapping and mapping["active"] and config["codex_models"][mapping["codex"]]["available"]
             opaque = bool(can_switch and contains(context, OPAQUE, {"item_reference", "reasoning"}))
             media = contains(context, MEDIA, MEDIA)
-            permit.set(Intent(role, profile, consumer, session, input_units, output_limit, opaque, media, asyncio.current_task()))
+            permit.set(Intent(role, profile, consumer, session, prompt_bytes, output_limit, opaque, media, asyncio.current_task()))
             data = {**data, "disable_fallbacks": True, "num_retries": 0}
             for field in fields:
                 data.pop(field, None)
@@ -304,7 +321,7 @@ class Policy(CustomLogger):
                 if not candidates:
                     raise Denied("media_route_unavailable", 400)
             intent.admission = await reserve(config, candidates, intent.consumer, intent.session, intent.role,
-                                              intent.profile, valid_account(), intent.input_units,
+                                              intent.profile, valid_account(), intent.prompt_bytes,
                                               intent.output_limit, reason, intent.opaque_state)
         except Denied as exc:
             reject(intent.role, intent.profile, exc)
@@ -359,6 +376,8 @@ class Policy(CustomLogger):
                         terminal = event.get("response")
                     elif event.get("usage"):
                         terminal = event
+                    if isinstance(terminal, dict) and isinstance(terminal.get("usage"), dict):
+                        intent.stream_usage = terminal
                 yield part
             if terminal:
                 await finish(intent.admission, "completed", terminal)
@@ -375,7 +394,7 @@ class Policy(CustomLogger):
             status = getattr(original_exception, "status_code", None)
             errors.labels(provider, "upstream_limit" if status in {401, 403, 429} else "upstream_failure").inc()
             if status in {401, 403, 429, 500, 502, 503, 504}:
-                await finish(intent.admission, "failed", zeroed=status in {401, 403, 429})
+                await finish(intent.admission, "failed", error_usage(original_exception), earlier_usage=intent.stream_usage)
 
 
 policy = Policy()

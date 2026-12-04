@@ -59,7 +59,22 @@ class WireProbe(Upstream):
 
     def paid(self, data, tools):
         WIRE.append(data)
-        if "probe-paid-429" in json.dumps(data):
+        payload = json.dumps(data)
+        if "probe-paid-mid-429" in payload:
+            base = {"id": "chatcmpl-mock", "created": 1, "model": data["model"], "object": "chat.completion.chunk"}
+            self.send([
+                {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": "fixture partial answer"},
+                                      "finish_reason": None}]},
+                {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "error"}],
+                 "error": {"code": 429, "message": "fixture rate limit"}},
+            ], stream=True)
+            return
+        if "probe-priced-input" in payload:
+            self.send({"id": "chatcmpl-mock", "created": 1, "model": data["model"], "object": "chat.completion",
+                       "choices": [{"index": 0, "message": {"role": "assistant", "content": "fixture"}, "finish_reason": "stop"}],
+                       "usage": {"prompt_tokens": 8000, "completion_tokens": 3, "total_tokens": 8003, "cost": 0.0048093}})
+            return
+        if "probe-paid-429" in payload:
             self.send_error(429)
             return
         super().paid(data, tools)
@@ -173,8 +188,35 @@ def check_paid_429_settlement(key):
     with psycopg.connect(environ["DATABASE_URL"], dbname="litellm_routing") as db:
         row = db.execute("SELECT outcome, actual_tokens, actual_microusd FROM llm_routing.attempt "
                          "ORDER BY admitted_at DESC LIMIT 1").fetchone()
-        assert row == ("failed", 0, 0), row
-    print("PASS upstream 429 settles tokens and cost to zero", flush=True)
+        assert row == ("failed", None, None), row
+    for route, payload in (
+        ("chat/completions", {**CHAT, "messages": [{"role": "user", "content": "probe-paid-mid-429"}]}),
+        ("responses", {**RESPONSES, "input": "probe-paid-mid-429"}),
+    ):
+        reply = invoke(key, PAID, route, {**payload, "stream": True}, 200, "paid", session=f"partial-{route}")
+        assert "fixture partial answer" in reply, reply
+        with psycopg.connect(environ["DATABASE_URL"], dbname="litellm_routing") as db:
+            row = db.execute("SELECT outcome, actual_tokens, actual_microusd FROM llm_routing.attempt "
+                             "ORDER BY admitted_at DESC LIMIT 1").fetchone()
+            assert row == ("failed", None, None), row
+    print("PASS upstream 429 retains the reservation when usage is unknown, including after partial output", flush=True)
+
+
+def check_paid_input_reservation():
+    status, result = request("/key/generate", {"models": [PAID], "key_alias": "price-fixture"}, MASTER)
+    assert status == 200, status
+    key = json.loads(result)["key"]
+    payload = {**CHAT, "messages": [{"role": "user", "content": "probe-priced-input" + "Aa4!" * 3000}]}
+    invoke(key, PAID, "chat/completions", payload, 200, "paid", session="priced-input")
+    with psycopg.connect(environ["DATABASE_URL"], dbname="litellm_routing") as db:
+        reserved_tokens, reserved_cost, actual_cost = db.execute(
+            "SELECT token_units, reserved_microusd, actual_microusd "
+            "FROM llm_routing.attempt ORDER BY admitted_at DESC LIMIT 1"
+        ).fetchone()
+    assert reserved_tokens < 5000 and actual_cost == 4810 and 4810 < reserved_cost < 6000
+    reply = invoke(key, PAID, "chat/completions", payload, 429, session="priced-input")
+    assert "llm_routing:session_microusd" in reply, reply
+    print("PASS separate token and price estimates admit a request and enforce its settled cost", flush=True)
 
 
 def check_session_budget_settlement():
@@ -189,8 +231,8 @@ def check_session_budget_settlement():
         recent = db.execute(
             "SELECT id, reserved_microusd, actual_microusd FROM llm_routing.attempt ORDER BY admitted_at DESC LIMIT 2"
         ).fetchall()
-        assert sum(row[1] for row in recent) > 1200
-        assert sum(row[2] for row in recent) < 1200
+        assert sum(row[1] for row in recent) > 2000
+        assert sum(row[2] for row in recent) < 2000
         # Reproduce a missing provider charge in a historical attempt.
         db.execute("UPDATE llm_routing.attempt SET actual_microusd = NULL WHERE id = %s", (recent[0][0],))
 
@@ -441,8 +483,10 @@ def main():
     config["profiles"]["codex-rate"] = {**config["profiles"]["default"], "requests_per_minute": 1,
                                         "codex_limits": {"requests_per_minute": 2}}
     config["consumer_profiles"]["codex-rate-fixture"] = "codex-rate"
-    config["profiles"]["session-spend"] = {**config["profiles"]["default"], "session_microusd": 1200}
+    config["profiles"]["session-spend"] = {**config["profiles"]["default"], "session_microusd": 2000}
     config["consumer_profiles"]["session-spend-fixture"] = "session-spend"
+    config["profiles"]["price"] = {**config["profiles"]["default"], "session_microusd": 6000}
+    config["consumer_profiles"]["price-fixture"] = "price"
     config["profiles"]["token-spend"] = {**config["profiles"]["default"], "token_units_per_hour": 1600, "codex_limits": {}}
     config["consumer_profiles"]["token-spend-fixture"] = "token-spend"
     base = yaml.safe_load(yaml.safe_load(Path("/manifests/configmap.yaml").read_text())["data"]["config.yaml"])
@@ -475,6 +519,7 @@ def main():
                 wait_for_gateway(gateway)
                 key, low = checks()
                 check_paid_429_settlement(key)
+                check_paid_input_reservation()
                 check_session_budget_settlement()
                 check_codex_profile_limits()
                 check_token_budget_settlement()
