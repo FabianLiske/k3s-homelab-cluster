@@ -30,15 +30,15 @@ For Chat Completions and Responses, callable function tools and portable text hi
 
 Existing native virtual-key budgets and ACLs remain in force. Before rollout, 61 of 67 key records had a native maximum budget and none had native RPM or TPM values. Routing adds a rolling hour and day, a minute rate limit and an optional session under the authenticated consumer. For an alias-bound key, the alias is the stable consumer identifier. For other keys the gateway uses authenticated user or key identity. The database stores HMACs of consumer and session identifiers. Establish dedicated named virtual keys when consumer attribution or a separate quota profile matters.
 
-| Limit | Initial default |
+| Limit | Default |
 | --- | ---: |
 | Request body and max output | 2 MiB of metered input, 64,000 output tokens maximum, 16,384 default |
-| Per-consumer requests | 90/minute and 1,200/hour |
-| Per-consumer token units | 8 million/minute and 50 million/hour |
+| Per-consumer requests | OpenRouter 90/minute and 1,200/hour. Codex 150/minute and 3,600/hour |
+| Per-consumer token units | OpenRouter 8 million/minute and 50 million/hour. Codex 24 million/minute and 160 million/hour |
 | Per-consumer OpenRouter reservation | USD 8 per rolling day |
-| Per-session counts inside a consumer | 35 million token units, 600 requests, USD 4 per rolling day |
+| Per-session counts inside a consumer | OpenRouter 35 million token units, 600 requests and USD 4 per rolling day. Codex 160 million token units and 2,400 requests per rolling day |
 | All managed OpenRouter routes | USD 15 per rolling day |
-| Codex account | 1 in flight, 35 requests/minute, 42 million token units/hour |
+| Codex account | 8 in flight, 150 requests/minute, 160 million token units/hour |
 | Warning | 75% of each applicable consumer or session limit |
 
 Token units reserve UTF-8 bytes for replayable input and tool schemas, 4,096 units for adapter overhead and the requested output cap. Larger reported usage also counts toward the limits. This deliberately conservative meter is distinct from provider token counts. The gateway reserves OpenRouter spend at the configured maximum prices before dispatch. The session, consumer and global cost limits use the reported charge once it is recorded and keep the reservation when a charge is unavailable. The same price ceilings are passed to OpenRouter’s provider selection. The LLM dashboard charts the provider-reported cost of settled managed OpenRouter requests by route. The ledger can retain a conservative reservation and a Codex slot after an interrupted or ambiguous request. Adjust the defaults based on working sessions and actual spend. To grant a workload extra headroom, add a named profile assigned to its native key alias in `consumer_profiles`. Global ceilings and account concurrency continue to apply. A `policy.json` edit rolls the gateway via a generated ConfigMap name. Never commit key values or OAuth state with the policy.
