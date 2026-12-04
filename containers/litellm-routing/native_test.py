@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.client
 import json
+import math
 from os import environ
 from pathlib import Path
 from queue import Queue
@@ -58,6 +59,9 @@ class WireProbe(Upstream):
 
     def paid(self, data, tools):
         WIRE.append(data)
+        if "probe-paid-429" in json.dumps(data):
+            self.send_error(429)
+            return
         super().paid(data, tools)
 
     def send(self, body, stream=False):
@@ -163,6 +167,16 @@ def check_native_spend(key):
     print("PASS native OpenRouter spend logs for role and direct alias, Chat and Responses, JSON and SSE", flush=True)
 
 
+def check_paid_429_settlement(key):
+    invoke(key, PAID, "responses", {**RESPONSES, "input": "probe-paid-429"}, 429, "paid",
+           session="upstream-429")
+    with psycopg.connect(environ["DATABASE_URL"], dbname="litellm_routing") as db:
+        row = db.execute("SELECT outcome, actual_tokens, actual_microusd FROM llm_routing.attempt "
+                         "ORDER BY admitted_at DESC LIMIT 1").fetchone()
+        assert row == ("failed", 0, 0), row
+    print("PASS upstream 429 settles tokens and cost to zero", flush=True)
+
+
 def check_session_budget_settlement():
     status, result = request("/key/generate", {"models": [ROLE, PAID], "key_alias": "session-spend-fixture"}, MASTER)
     assert status == 200, (status, result[:1000])
@@ -175,8 +189,8 @@ def check_session_budget_settlement():
         recent = db.execute(
             "SELECT id, reserved_microusd, actual_microusd FROM llm_routing.attempt ORDER BY admitted_at DESC LIMIT 2"
         ).fetchall()
-        assert sum(row[1] for row in recent) > 3000
-        assert sum(row[2] for row in recent) < 3000
+        assert sum(row[1] for row in recent) > 1200
+        assert sum(row[2] for row in recent) < 1200
         # Reproduce a missing provider charge in a historical attempt.
         db.execute("UPDATE llm_routing.attempt SET actual_microusd = NULL WHERE id = %s", (recent[0][0],))
 
@@ -198,8 +212,11 @@ def check_token_budget_settlement():
         recent = db.execute(
             "SELECT id, token_units, actual_tokens FROM llm_routing.attempt ORDER BY admitted_at DESC LIMIT 2"
         ).fetchall()
-        assert sum(row[1] for row in recent) > 5000
-        assert sum(row[2] for row in recent) < 5000
+        payload_bytes = len(json.dumps({"input": RESPONSES["input"]}, ensure_ascii=False, separators=(",", ":")).encode())
+        expected = math.ceil((payload_bytes + 4096) / 4) + RESPONSES["max_output_tokens"]
+        assert abs(recent[0][1] - expected) <= 1, (recent[0][1], expected)
+        assert sum(row[1] for row in recent) > 1600
+        assert sum(row[2] for row in recent) < 1600
         db.execute("UPDATE llm_routing.attempt SET actual_tokens = NULL WHERE id = %s", (recent[0][0],))
     for alias in (terra, PAID):
         response = invoke(key, alias, "responses", RESPONSES, 429)
@@ -424,9 +441,9 @@ def main():
     config["profiles"]["codex-rate"] = {**config["profiles"]["default"], "requests_per_minute": 1,
                                         "codex_limits": {"requests_per_minute": 2}}
     config["consumer_profiles"]["codex-rate-fixture"] = "codex-rate"
-    config["profiles"]["session-spend"] = {**config["profiles"]["default"], "session_microusd": 3000}
+    config["profiles"]["session-spend"] = {**config["profiles"]["default"], "session_microusd": 1200}
     config["consumer_profiles"]["session-spend-fixture"] = "session-spend"
-    config["profiles"]["token-spend"] = {**config["profiles"]["default"], "token_units_per_hour": 5000, "codex_limits": {}}
+    config["profiles"]["token-spend"] = {**config["profiles"]["default"], "token_units_per_hour": 1600, "codex_limits": {}}
     config["consumer_profiles"]["token-spend-fixture"] = "token-spend"
     base = yaml.safe_load(yaml.safe_load(Path("/manifests/configmap.yaml").read_text())["data"]["config.yaml"])
     base.pop("mcp_servers", None)
@@ -457,6 +474,7 @@ def main():
             try:
                 wait_for_gateway(gateway)
                 key, low = checks()
+                check_paid_429_settlement(key)
                 check_session_budget_settlement()
                 check_codex_profile_limits()
                 check_token_budget_settlement()

@@ -24,6 +24,7 @@ config = read_config()
 identity_key = os.environ["ROUTING_IDENTITY_KEY"]
 account = os.environ["ROUTING_ACCOUNT_SHA256"]
 permit = ContextVar("routing_permit", default=None)
+BYTES_PER_TOKEN = 4  # Approximate UTF-8 bytes per token.
 CALLS = {"completion", "acompletion", "responses", "aresponses"}
 OVERRIDES = {
     "api_base", "base_url", "api_key", "custom_llm_provider", "chatgpt_auth_file", "extra_headers", "headers",
@@ -142,8 +143,8 @@ def validate_body(original, headers, call_type):
         raise Denied("output_limit", 400)
     if len(set(output)) > 1:
         raise Denied("conflicting_output_limit", 400)
-    # Account for the request envelope, adapter instructions and tool schema serialization.
-    return length + 4096, output[0] if output else config["default_output_tokens"], fields
+    # Estimate tokens from request bytes plus adapter and envelope overhead.
+    return math.ceil((length + 4096) / BYTES_PER_TOKEN), output[0] if output else config["default_output_tokens"], fields
 
 
 def catalog_candidate(healthy, role, provider, five_hour_threshold=100, *, weekly_threshold=None, legacy_id=None):
@@ -232,11 +233,14 @@ def stream_event(chunk):
     return chunk if isinstance(chunk, dict) else {}
 
 
-async def finish(admission, outcome, response=None):
+async def finish(admission, outcome, response=None, zeroed=False):
     provider = admission.candidate.provider
-    token_count, cost = reported_usage(response)
-    if provider != "openrouter":
-        cost = None
+    if zeroed:
+        token_count, cost = 0, 0
+    else:
+        token_count, cost = reported_usage(response)
+        if provider != "openrouter":
+            cost = None
     try:
         settled = await settle(admission, outcome, token_count, cost)
         if settled.rowcount and token_count is not None:
@@ -371,7 +375,7 @@ class Policy(CustomLogger):
             status = getattr(original_exception, "status_code", None)
             errors.labels(provider, "upstream_limit" if status in {401, 403, 429} else "upstream_failure").inc()
             if status in {401, 403, 429, 500, 502, 503, 504}:
-                await finish(intent.admission, "failed")
+                await finish(intent.admission, "failed", zeroed=status in {401, 403, 429})
 
 
 policy = Policy()

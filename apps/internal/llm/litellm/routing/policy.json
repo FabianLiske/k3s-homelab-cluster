@@ -43,10 +43,10 @@
   },
   "profiles": {
     "default": {
-      "token_units_per_minute": 8000000, "token_units_per_hour": 50000000,
-      "requests_per_minute": 90, "requests_per_hour": 1200,
-      "microusd_per_day": 8000000, "session_token_units": 35000000,
-      "session_requests": 600, "session_microusd": 4000000, "warning_fraction": 0.75,
+      "token_units_per_minute": 16000000, "token_units_per_hour": 200000000,
+      "requests_per_minute": 240, "requests_per_hour": 3600,
+      "microusd_per_day": 8000000, "session_token_units": 160000000,
+      "session_requests": 2400, "session_microusd": 6000000, "warning_fraction": 0.75,
       "codex_limits": {
         "token_units_per_minute": 24000000, "token_units_per_hour": 160000000,
         "requests_per_minute": 150, "requests_per_hour": 3600,
