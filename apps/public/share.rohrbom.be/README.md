@@ -1,45 +1,16 @@
 # Jirafeau
 
-Jirafeau is exposed through the public ingress at
-`https://share.rohrbom.be`. Uploads require the shared upload password;
-downloads only require the generated sharing URL (and an optional per-file
-password).
+Ausführliche Doku (Hintergrund, Soll-Konzept): Trilium `Projects → Kubernetes Cluster → Apps`.
 
-## Local test
+- Zweck: Datei-Sharing (Jirafeau), öffentlich unter `https://share.rohrbom.be` (Uploads mit geteiltem Upload-Passwort, Downloads via Link).
+- Secret: `apps/public/share.rohrbom.be/jirafeau-secret.yaml` (SOPS, Age-Key via `SOPS_AGE_KEY_FILE=./age.cluster.key`), Felder in `stringData`: `ADMIN_PASSWORD`, `UPLOAD_PASSWORD`.
+- Storage/Limits: PVC `jirafeau-data`, 100 GiB Longhorn (`longhorn-2r`), tägliches Backup (`backup-daily`); Upload-Limit `MAXIMAL_UPLOAD_SIZE: "20480"` (20 GiB) in `configmap.yaml`.
+- Verifikation:
 
-The DNS record can stay on the public ingress address while testing:
+  ```bash
+  curl -I https://share.rohrbom.be/
+  kubectl -n svc-jirafeau get deploy,pod,pvc,ingress,certificate
+  kubectl -n svc-jirafeau logs deploy/jirafeau
+  ```
 
-```bash
-curl --resolve share.rohrbom.be:443:172.26.30.151 \
-  -I https://share.rohrbom.be/
-```
-
-If the local resolver already returns `172.26.30.151`, open
-`https://share.rohrbom.be` directly.
-
-Check the rollout and certificate:
-
-```bash
-kubectl -n svc-jirafeau get deploy,pod,pvc,ingress,certificate
-kubectl -n svc-jirafeau logs deploy/jirafeau
-```
-
-Read the generated passwords locally:
-
-```bash
-export SOPS_AGE_KEY_FILE=./age.cluster.key
-sops --decrypt apps/public/share.rohrbom.be/jirafeau-secret.yaml
-```
-
-The admin interface is available at `https://share.rohrbom.be/admin.php`.
-
-## Before public DNS cutover
-
-Forward TCP ports 80 and 443 to `172.26.30.151`, then change the DNS record
-to the public IP. If Cloudflare DDNS should maintain the record afterward,
-add `share.rohrbom.be` to `DOMAINS` in
-`infrastructure/controllers/cloudflare-ddns/deployment.yaml`.
-
-The deployment currently allows files up to 20 GiB and provisions a 100 GiB
-Longhorn volume with daily backups. Sharing links use 32-character random
-references.
+- Admin-Interface: `https://share.rohrbom.be/admin.php` (Login mit `ADMIN_PASSWORD`).

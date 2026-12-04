@@ -1,5 +1,8 @@
 # Cluster Update Service
 
+> **ARCHIVIERT / VERALTET:** Diese Dokumentation ist ueberholt und wird nicht mehr gepflegt. Sie dient nur als historische Referenz und bleibt dauerhaft im Repo (keine Migration nach Trilium). Kontext: `archive/cluster-update/README.md`.
+
+
 Eigenständiger, lokal betriebener Dienst für wiederaufnahmefähige Update-Scans.
 Der Preview-Finder rendert aktive Kustomize-Roots aus einem verifizierten Git-Remote
 und Branch, extrahiert Workloads, HelmReleases und erkannte Ingress-Zuordnungen,

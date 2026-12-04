@@ -1,11 +1,9 @@
 # Archiviertes Medien-Dokumentation
 
-Hier liegen Dokus zum Medien-Bereich, die durch den Umzug von media-1
-(aufgelöst, IP 172.26.100.31 an edge-1 wiederverwendet) und die
-Umstellung auf NFS-vom-NAS überholt sind (Stand 2026-11-10):
+Hier liegt eine archivierte Design-Doku aus dem Medien-Bereich:
 
-* media-node.md - Zielbild der x86-Media-Node media-1 (vor der Auflösung)
-* media-storage-zfs.md - ZFS-Umbau (3x14TB RAIDZ1), nie ausgefuehrt
-* audiobook-importer-design.md - Design einer nie umgesetzten Idee
+* audiobook-importer-design.md - Design einer Idee zur
+  Audiobook-Automatisierung; nicht abschließend geklärt, was davon
+  umgesetzt wurde (lokal per Python-Skript begonnen?)
 
 Die aktuelle Orientierung fuer den Medien-Stack ist docs/media-ui-setup.md.

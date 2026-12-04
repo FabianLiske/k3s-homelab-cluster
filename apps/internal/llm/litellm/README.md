@@ -1,221 +1,109 @@
 # LiteLLM
 
-LiteLLM exposes the OpenAI-compatible gateway at
-`https://llm.liske.cc` with explicit names for local and external models:
+Ausführliche Doku (Architektur, Hintergrund): Trilium `Projects → Kubernetes Cluster → AI-Infrastruktur`.
 
-| Public model name | Backend model | Service |
-| --- | --- | --- |
-| `local/qwen-3.8-27b` | `Qwen/Qwen3.8-27B-FP8` | vLLM on `wk-5` |
-| `local/qwen-3-embedding-0.6b` | `Qwen/Qwen3-Embedding-0.6B` | CPU Text Embeddings Inference on `wk-5` |
-| `external/openrouter/jev-1.14` | `typesafe/jev-1.14` | OpenRouter Decisions API |
-| `external/codex/gpt-6.2-sol` | `chatgpt/gpt-6.2-sol` | Codex Responses API |
-| `external/supervisor` | `external/codex/gpt-6.2-sol` | Native LiteLLM alias, same Codex deployment |
-| `external/openrouter/deepseek-v4.1-flash-1017` | `openrouter/deepseek/deepseek-v4.1-flash-1017` | OpenRouter Chat Completions |
-
-The gateway uses `ghcr.io/berriai/litellm:v1.111.0`. See the
-[release notes](https://github.com/BerriAI/litellm/releases/tag/v1.111.0).
-
-The Qwen chat route defaults to `presence_penalty: 0.5`. Clients can override
-this per request. This default is applied by LiteLLM; direct requests to vLLM
-bypass it. Other sampling parameters retain the backend defaults.
-
-Use `local/<model-family-and-version>-<size>` for future local models, with
-`embedding` in the name for embedding models. The old public aliases
-`local-chat` and `local-embedding` were retired on 2026-11-04. Clients and
-model-restricted virtual keys must use the new public names; the API endpoint
-stays the same. Upstream served-model IDs are independent of these public names.
-
-For LiteLLM cost tracking, `local/qwen-3.8-27b` still carries the cloud-equivalent
-reference price from FP8 Qwen3.6-27B (USD 0.30 per million input tokens, USD
-3.20 per million output tokens, checked 2026-09-04) as a placeholder — no
-confirmed SiliconFlow listing for Qwen3.8-27B was available yet at update time.
-Re-check and update once real pricing shows up; the requests themselves continue
-to run exclusively on the local vLLM backend.
+LiteLLM exposes the OpenAI-compatible gateway at `https://llm.liske.cc` with
+explicit names for local and external models. `configmap.yaml` is the
+authoritative source for models (`model_list`), aliases and MCP servers
+(`mcp_servers`). Naming convention for future local models:
+`local/<model-family-and-version>-<size>`, with `embedding` in the name for
+embedding models. The gateway uses the LiteLLM image pinned in
+`deployment.yaml`; check the tag there for the currently deployed release.
 
 ## Master key
 
-Replace the placeholder in `litellm-secret.yaml` before deployment. The value
-must start with `sk-`. Generate a suitable key with:
+The master key lies in `litellm-secret.yaml` (SOPS-encrypted, under
+`stringData`, value must start with `sk-`). Example manifest:
+`litellm-secret.example.yaml` (not included by Kustomize, never deployed).
+Generate a value with:
 
 ```bash
 printf 'sk-%s\n' "$(openssl rand -hex 32)"
 ```
 
-An example manifest is available in `litellm-secret.example.yaml`. It is not
-included by Kustomize and is never deployed.
+Read or edit the secret with `sops apps/internal/llm/litellm/litellm-secret.yaml`;
+encrypt a new file in place with `sops --encrypt --in-place` on the same path.
 
-To encrypt the real secret with the repository's SOPS configuration:
+## OpenRouter-Modelle hinzufügen
 
-```bash
-sops --encrypt --in-place apps/internal/llm/litellm/litellm-secret.yaml
+Alle OpenRouter-Modelle teilen sich den API-Key aus `litellm-secret.yaml`
+(`OPENROUTER_API_KEY`): das Deployment injiziert ihn, und `configmap.yaml`
+referenziert ihn über `os.environ/OPENROUTER_API_KEY`.
+
+Ein neues OpenRouter-Modell braucht einen `model_list`-Eintrag in
+`configmap.yaml`:
+
+```yaml
+- model_name: external/openrouter/<oeffentlicher-name>
+  litellm_params:
+    model: openrouter/<anbieter>/<modell-id>
+    api_key: os.environ/OPENROUTER_API_KEY
 ```
 
-## OpenRouter decisions (Jev)
+Konventionen:
 
-Before deploying this change, add `OPENROUTER_API_KEY` under `stringData` in
-the existing encrypted `litellm-secret.yaml`. Preserve `LITELLM_MASTER_KEY`.
-Open the secret in SOPS so it is encrypted again when saved:
+* Öffentlicher Name: `external/openrouter/<name>`, damit Clients an der
+  Präfix erkennbar extern geroutete Modelle
+* `model_info.mode` passend setzen (`chat`, `embedding`, …)
+* Nach Änderungen an `configmap.yaml` die Annotation
+  `llm.liske.cc/config-revision` am Deployment bumpen, damit der Pod
+  die neue Config lädt
 
-```bash
-sops apps/internal/llm/litellm/litellm-secret.yaml
-```
+Den neuen öffentlichen Namen an model-restricted Virtual Keys vergeben,
+die das Modell nutzen dürfen (Admin UI oder Key-Management-API); leere
+Modelllisten und `all-proxy-models` erlauben neue Modelle automatisch.
 
-The example manifest documents the required field. The deployment requires
-this secret field before its new pod can start.
-
-The deployment injects the key as `OPENROUTER_API_KEY`; `configmap.yaml`
-references it through `os.environ/OPENROUTER_API_KEY`. Clients authenticate
-with their LiteLLM virtual key and request `external/openrouter/jev-1.14`. Add that alias
-to any model-restricted virtual keys that should be allowed to use Jev.
-
-Jev returns structured decisions and probabilities. Use `/v1/systemone` for
-TypeSafe's `state`/`questions` format or `/v1/decisions` for OpenAI's Decisions
-format. `/v1/chat/completions` cannot serve this model, so selecting it in an
-ordinary chat client is insufficient. LiteLLM forwards requests to OpenRouter's
-`/api/alpha/decisions` endpoint. The decision routes require LiteLLM v1.104.2
-or later; v1.104.3 adds OpenRouter's reported `usage.cost` to cost tracking.
-See [LiteLLM's OpenRouter decision integration](https://docs.litellm.ai/docs/providers/openrouter#decisions-jev).
-
-After deployment, test with a LiteLLM key allowed to use `external/openrouter/jev-1.14`:
+Test nach dem Rollout:
 
 ```bash
-curl --fail-with-body -sS https://llm.liske.cc/v1/systemone \
-  -H "Authorization: Bearer ${LITELLM_API_KEY}" \
+curl -s https://llm.liske.cc/v1/models \
+  -H 'Authorization: Bearer <LITELLM_MASTER_KEY>' | jq '.data[].id'
+curl -s https://llm.liske.cc/v1/chat/completions \
+  -H 'Authorization: Bearer <LITELLM_MASTER_KEY>' \
   -H 'Content-Type: application/json' \
-  -d '{
-    "model": "external/openrouter/jev-1.14",
-    "state": "The database is reachable and all service health checks passed.",
-    "questions": {
-      "healthy": {
-        "type": "noul",
-        "instructions": "Is the service healthy according to the supplied state?"
-      }
-    }
-  }' | jq
+  -d '{"model": "external/openrouter/<oeffentlicher-name>",
+       "messages": [{"role": "user", "content": "Reply with OK."}]}' | jq
 ```
-
-The response contains an `answers.healthy.noul` probability. Local chat and
-embedding routes keep their existing backends; no fallback to OpenRouter is
-configured. Additional OpenRouter models can reuse the same secret through
-explicit entries in `model_list`.
 
 ## Internal gateway and MCP access
 
-Consumers use LiteLLM's ClusterIP service inside the cluster, or
-`https://llm.liske.cc` through the internal ingress at `172.26.20.151`.
-The ingress accepts the routed LANs (`172.26.0.0/16`) and cluster pod network
-(`10.42.0.0/16`). API-key authentication and MCP key/team permissions still
-apply. New VPN or LAN source networks need an explicit update to the ingress
-allowlist and, for MCP access, `mcp_internal_ip_ranges`.
+In-cluster consumers use LiteLLM's ClusterIP service; LAN clients use
+`https://llm.liske.cc` through the internal ingress. API-key authentication
+and MCP key/team permissions still apply.
 
-MCP server IDs are pinned to the values generated by LiteLLM before the
-v1.108.3 upgrade. That version honors the explicit `server_id` in the config;
-the previous v1.98.0 generated IDs from the server parameters instead. Keeping
-the original IDs preserves existing virtual-key permissions. The
-`pricecheck` entry was assigned its ID at creation time, so it has no
-legacy value to preserve:
+MCP servers are entries under `mcp_servers` in `configmap.yaml` (authoritative
+list). Fields: `url` (in-cluster endpoint ending in `/mcp`), `transport: "http"`
+(Streamable HTTP), `available_on_public_internet: false` (required for all
+servers), `auth_type`/`auth_value` (bearer token from a SOPS secret via
+`os.environ/…`; omit both for backends without auth), `timeout` (only for slow
+tool calls, LiteLLM default: 60 s). Set `server_id` once at creation and never
+change it afterwards — virtual-key permissions reference these IDs.
 
-| MCP server | Pinned server ID |
-| --- | --- |
-| `trilium` | `3443536f864b3d65b442c264ce89fdb1` |
-| `unifi` | `3181b9c1beb0e557065efba1b66fa71e` |
-| `pricecheck` | `50b034efbad7bffc47c2aec18ef26397` |
-
-Keep these IDs stable when changing server URLs, authentication settings or
-LiteLLM versions. Clients continue to use `/mcp/trilium`, `/mcp/unifi` and
-`/mcp/pricecheck`.
-When changing `configmap.yaml`, also bump the deployment's
-`llm.rohrbom.be/config-revision` annotation so the pod restarts and loads it.
-
-All three MCP servers explicitly set `available_on_public_internet: false`.
-LiteLLM considers the above LAN/pod networks and loopback internal. It trusts
-forwarded client IPs only from the edge node's pod network (`10.42.10.0/24`),
-where `ingress-20` runs. That ingress overwrites `X-Forwarded-For` with its
-actual peer address; `mcp_xff_num_trusted_hops: 1` selects the rightmost entry.
-`trusted_proxy_ranges` configures the same proxy boundary for Admin UI sign-in
-rate limiting. If ingress scheduling or header handling changes, review these
-ranges and the hop count together. Do not expand proxy trust to all pod/private
-networks. `PROXY_BASE_URL` declares the canonical HTTPS origin for generated
-URLs and secure-cookie detection, including for clients using the ClusterIP.
-
-The MCP backends keep their respective access controls and existing
-ingress NetworkPolicies. UniFi MCP and Trilium keep their bearer-token
-authentication. UniFi MCP permits only LiteLLM pods in `svc-llm`. The
-pricecheck MCP has no token authentication; its only protection is the
-ClusterIP-only service and a network policy that permits only LiteLLM
-pods in `svc-llm`. Trilium permits LiteLLM plus the public ingress for
-its web UI; Kubernetes network rules cannot distinguish HTTP paths on
-their shared port. The public Trilium ingress therefore returns 404 for
-`/mcp`, case variants, trailing slashes and subpaths using NGINX's
-normalized URI. LiteLLM reaches `/mcp` directly through the in-cluster
-Trilium service.
-
-After applying changes, check that LAN clients can still use LiteLLM
-and all three MCPs with their existing keys, and requests without a
-key return 401. Verify
-that the public Trilium UI loads while `/mcp`, `/mcp/`, `/MCP` and
-`/mcp/anything` all return 404. Forwarding headers supplied by a caller must
-not allow a public client IP to be classified as internal.
+After changes to `configmap.yaml`, bump the `llm.liske.cc/config-revision`
+annotation on the deployment. Netzwerk-/Sicherheitskontext und Inventar:
+Trilium `Kubernetes Cluster → AI-Infrastruktur → MCP-Server`.
 
 ## PostgreSQL
 
 LiteLLM uses PostgreSQL for its admin UI, virtual keys and persistent usage
-data. Replace the placeholder in `litellm-database-secret.yaml` with a URL-safe
-password:
-
-```bash
-openssl rand -hex 32
-```
-
-Then encrypt it:
-
-```bash
-sops --encrypt --in-place apps/internal/llm/litellm/litellm-database-secret.yaml
-```
-
-The database uses a 5 GiB Longhorn volume with hourly and daily backups. It is
-only exposed inside the cluster.
+data. Backend manifests: `postgresql-deployment.yaml` with `postgresql-pvc.yaml`
+— 5 GiB Longhorn volume with hourly and daily backups, exposed only inside the
+cluster.
 
 ## API test
 
 ```bash
 curl -s https://llm.liske.cc/v1/models \
-  -H 'Authorization: Bearer <LITELLM_MASTER_KEY>' | jq
+  -H 'Authorization: Bearer <LITELLM_MASTER_KEY>' | jq '.data[].id'
 ```
 
-```bash
-curl -s https://llm.liske.cc/v1/chat/completions \
-  -H 'Authorization: Bearer <LITELLM_MASTER_KEY>' \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "local/qwen-3.8-27b",
-    "messages": [{"role": "user", "content": "Antworte nur mit: LiteLLM läuft"}],
-    "max_tokens": 64
-  }' | jq
-```
-
-Test the embedding route and verify Qwen's 1024-dimensional output:
-
-```bash
-curl -s https://llm.liske.cc/v1/embeddings \
-  -H 'Authorization: Bearer <LITELLM_MASTER_KEY>' \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "local/qwen-3-embedding-0.6b",
-    "input": "LiteLLM routet dieses Embedding lokal."
-  }' | jq '.data[0].embedding | length'
-```
-
-Virtual keys for clients that use both chat and embeddings must allow
-`local/qwen-3.8-27b` and `local/qwen-3-embedding-0.6b`. Replace the old names
-in existing model allowlists through LiteLLM's key management API or admin UI;
-the virtual key itself does not need to be rotated.
+Requests without a valid key return `401` on every endpoint.
 
 ## ChatGPT subscription via Codex OAuth
 
 `external/codex/gpt-6.2-sol` uses `chatgpt/gpt-6.2-sol` via `/v1/responses`.
-GPT-6.2 Sol is listed for Codex by OpenAI and is in the installed 1.111.0
-LiteLLM model registry. Confirm entitlement and quota with the intended Plus
+GPT-6.2 Sol is listed for Codex by OpenAI and is in the LiteLLM model
+registry. Confirm entitlement and quota with the intended Plus
 account after authorization. [OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection)
 
 Create an AI API virtual key per application in the Admin UI and select
@@ -259,8 +147,7 @@ try:
         if not all(state.get(key) for key in (\"access_token\", \"refresh_token\", \"id_token\")):
             raise ValueError
         pending.chmod(0o600)
-        with Authenticator(auth_file=str(target)).auth_state_lock():
-            pending.replace(target)
+        pending.replace(target)
 except Exception:
     raise SystemExit(\"Device authorization or auth-state save failed.\") from None
 print(\"ChatGPT OAuth state saved.\")
@@ -283,14 +170,15 @@ owned by UID/GID `65532:65532` with mode `0700`. The process starts with umask
 labels. The regular Longhorn backup jobs use explicit volume assignment and
 have no default group. If the PVC is lost, repeat device authorization.
 
-The routing gateway image patches the pinned LiteLLM 1.111.0 authenticator.
-It refreshes on demand starting 60 seconds before expiry. The gateway locks
-`auth.json.lock` and re-reads `auth.json` before refreshing. It writes the new
-state to a private temporary file and atomically replaces `auth.json`. Valid
-tokens can be read concurrently. The lock is released before inference.
-Keep the PVC dedicated to this gateway and quiesce consumers during
-reauthentication. Treat a missing, invalid or rejected state as a signal to
-reauthenticate.
+LiteLLM refreshes on demand starting 60 seconds before expiry. Its
+authenticator reads and directly overwrites the JSON without a file lock or
+atomic replacement. A single replica and `Recreate` avoid overlap during
+Deployment rollouts, and the route sets `max_parallel_requests: 1` and
+`num_retries: 0` to limit overlapping routed attempts per proxy process.
+This limiter covers router attempts, so other processes, direct calls to the
+authenticator and out-of-band provider access can still race. Keep the PVC
+dedicated to this gateway and quiesce consumers during reauthentication.
+Treat a missing, invalid or rejected state as a signal to reauthenticate.
 
 ### Responses smoke tests
 
@@ -355,89 +243,3 @@ Expect a new pod UID, the same bound volume and modes `700` and `600`
 with `65532:65532` in both checks. To verify refresh independently from
 ordinary reuse, repeat a single request after the access token naturally
 expires and compare the file modification time with `stat -c "%y"`.
-
-## DeepSeek supervisor via OpenRouter
-
-`external/openrouter/deepseek-v4.1-flash-1017` uses `/v1/chat/completions` and the existing
-`OPENROUTER_API_KEY` from `litellm-secrets`. Grant this model directly
-to each application key that needs it. The public OpenRouter endpoint API
-confirmed the model ID and listed 56 active endpoints advertising reasoning,
-reasoning effort, tools and tool choice out of 57 entries on 2026-12-01.
-Endpoint availability and capability declarations can change.
-[OpenRouter endpoint API](https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash-1017/endpoints)
-
-The deployment sends `extra_body.reasoning.effort: max` directly to
-OpenRouter. LiteLLM 1.111.0 rewrites its generic `reasoning_effort: max`
-to `xhigh`, which DeepSeek's native API maps to `high`. Change the
-deployment's `extra_body.reasoning.effort` to configure the default. The
-catalog advertises parameter names. The effective effort mapping still
-depends on the OpenRouter backend.
-[OpenRouter reasoning](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens)
-· [DeepSeek effort levels](https://api-docs.deepseek.com/guides/thinking_mode/)
-
-OpenRouter tries cheaper providers first with `provider.sort: price`.
-`require_parameters: true` filters for the parameters in each request,
-including tools and tool choice when provided. `allow_fallbacks: true`
-allows another eligible provider for the same model. To enforce a rate
-ceiling, add `max_price` inside this model's existing
-`litellm_params.extra_body.provider` block. For example, the following limits
-rates to USD 0.15 per million prompt tokens and USD 0.60 per million
-completion tokens. The deployed configuration leaves the ceiling unset.
-An overly low ceiling can leave zero eligible providers. A rate ceiling
-does not bound total spend.
-[OpenRouter provider routing](https://openrouter.ai/docs/guides/routing/provider-selection#max-price)
-
-```yaml
-max_price:
-  prompt: 0.15
-  completion: 0.60
-```
-
-### DeepSeek smoke tests
-
-These are billable inference requests. Run them after rollout with a
-supervisor virtual key explicitly authorized for DeepSeek in
-`DEEPSEEK_SUPERVISOR_KEY`. Before the inference tests, use `GET /v1/models`
-with that key and with an existing non-admin key without the DeepSeek model grant. Check
-that the alias is visible only to the authorized key. Confirm the
-selected upstream and usage in OpenRouter Activity after inference.
-
-```bash
-deepseek_chat() {
-  curl -fsS -N https://llm.liske.cc/v1/chat/completions \
-    -H @<(printf 'Authorization: Bearer %s\n' "$DEEPSEEK_SUPERVISOR_KEY") \
-    -H 'Content-Type: application/json' --data-binary @-
-}
-
-deepseek_chat <<'JSON' | jq -e '{text: .choices[0].message.content, finish: .choices[0].finish_reason, reasoning_tokens: .usage.completion_tokens_details.reasoning_tokens} | select(.finish == "stop" and (.text | length > 0))'
-{"model":"external/openrouter/deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"Calculate 17 times 19. Return the number."}],"max_tokens":1024}
-JSON
-
-deepseek_chat <<'JSON' | awk '/^data: \{/ { frames++ } /^data: \[DONE\]\r?$/ { done = 1 } END { exit !(frames && done) }'
-{"model":"external/openrouter/deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"Count from one to five."}],"stream":true,"max_tokens":1024}
-JSON
-
-deepseek_chat <<'JSON' | jq -e '.choices[0].message.tool_calls[] | select(.function.name == "lookup_status") | {name: .function.name, arguments: (.function.arguments | fromjson)}'
-{"model":"external/openrouter/deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"Call lookup_status for gateway."}],"tools":[{"type":"function","function":{"name":"lookup_status","description":"Look up a service status","parameters":{"type":"object","properties":{"service":{"type":"string"}},"required":["service"],"additionalProperties":false}}}],"tool_choice":{"type":"function","function":{"name":"lookup_status"}},"max_tokens":1024}
-JSON
-```
-
-Reasoning token counts are optional provider telemetry. A successful response
-alone cannot verify which native effort the backend used. For the tool test,
-expect `lookup_status` with `service: gateway`.
-
-### Optional future fallback from Codex to DeepSeek
-
-The two aliases are currently selected explicitly by the client. A future
-server-side fallback can use the virtual key's Router Settings
-`fallbacks` mapping from `external/codex/gpt-6.2-sol` to
-`external/openrouter/deepseek-v4.1-flash-1017`. Give the calling key access to both and
-first verify the same API operation works on both routes, including
-reasoning and tool payloads. In particular, test the Responses path to
-DeepSeek before applying a router fallback for a Responses client. If the
-client uses each route's documented API, implement the switch client-side:
-retry only selected transient failures before any streamed output or tool
-execution, convert the Responses input and tool definitions to Chat
-Completions, and send the new request to the DeepSeek alias. Test with a
-simulated Codex failure before enabling automatic switching.
-[LiteLLM key router settings](https://docs.litellm.ai/docs/proxy/keys_teams_router_settings)
