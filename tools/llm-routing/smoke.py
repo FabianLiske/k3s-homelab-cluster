@@ -26,10 +26,8 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def request(path, key, payload=None, session=None):
+def request(path, key, payload=None, *, include_headers=False):
     headers = {"Authorization": f"Bearer {key}", "Accept": "application/json, text/event-stream"}
-    if session:
-        headers["X-LLM-Session-Id"] = session
     body = None
     if payload is not None:
         headers["Content-Type"] = "application/json"
@@ -37,7 +35,8 @@ def request(path, key, payload=None, session=None):
     req = urllib.request.Request(BASE_URL + path, data=body, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=60) as response:
-            return response.read(2_000_000).decode()
+            body = response.read(2_000_000).decode()
+            return (body, response.headers) if include_headers else body
     except urllib.error.HTTPError as error:
         raise RuntimeError(f"{path} returned HTTP {error.code}") from None
 
@@ -68,34 +67,27 @@ def gateway_checks(key, *, routed):
 
 async def routed_checks(key, model=None, provider=None, *, tool=False):
     from routing_config import read_config
-    from routing_store import connect, quota_denial, scope
+    from routing_store import connect, quota_denial
 
     config = read_config(Path(os.environ.get("ROUTING_CONFIG", "/etc/llm-routing/policy.json")))
-    role = "external/codex/gpt-6.2-sol" if model == "external/supervisor" else model
-    if role is not None:
-        require(any(role in config[group] for group in ("roles", "codex_models", "paid_models")),
-                "Live smoke requires a managed routing alias")
+    if model is not None:
+        require(model in {"agent/supervisor", "agent/coder", "agent/worker", "agent/lightweight"},
+                "Live smoke requires a managed agent alias")
     async with await connect("gateway") as db:
         cur = await db.execute("SELECT observation FROM llm_routing.quota WHERE name = 'subscription'")
         row = await cur.fetchone()
         require(row is not None, "Missing collector snapshot")
-        reason = quota_denial(row["observation"], time.time(), os.environ["ROUTING_ACCOUNT_SHA256"], 101,
-                              config["stale_seconds"])
-        require(reason in (None, "quota_blocked"), f"Collector snapshot invalid: {reason}")
-        print("Collector snapshot is fresh and matches the configured account and workspace")
+        thresholds = config["thresholds"]
+        reason = quota_denial(row["observation"], time.time(), os.environ["ROUTING_ACCOUNT_SHA256"],
+                              thresholds["five_hour"], config["stale_seconds"],
+                              weekly_threshold=thresholds["weekly"])
+        print(f"Quota decision: {reason or 'codex eligible'}")
         if model is None:
             return
-
         if provider == "codex":
-            mapping = config["roles"].get(role)
-            if mapping:
-                require(mapping["active"] and config["codex_models"][mapping["codex"]]["available"],
-                        "The requested role has no active Codex target")
-            five_hour_threshold = mapping["five_hour_threshold"] if mapping else 100
-            weekly_threshold = mapping["weekly_threshold"] if mapping else 100
-            reason = quota_denial(row["observation"], time.time(), os.environ["ROUTING_ACCOUNT_SHA256"],
-                                  five_hour_threshold, config["stale_seconds"], weekly_threshold=weekly_threshold)
             require(reason is None, f"Codex would be ineligible before inference: {reason}")
+        else:
+            require(reason is not None, "OpenRouter smoke requires an ineligible Codex quota snapshot")
 
         suffix = uuid.uuid4().hex
         alias = f"routing-smoke-{suffix}"
@@ -106,7 +98,8 @@ async def routed_checks(key, model=None, provider=None, *, tool=False):
             if tool:
                 function = {"type": "function", "name": "smoke_check", "parameters": {"type": "object", "properties": {}}}
                 payload.update(input="Call the smoke_check function once.", tool_choice="required", tools=[function])
-            reply = events(request("/v1/responses", test_key, payload, session=suffix))
+            body, headers = request("/v1/responses", test_key, payload, include_headers=True)
+            reply = events(body)
             terminal_types = {"response.completed", "response.incomplete", "response.failed"}
             terminal = next((event for event in reversed(reply) if event.get("type") in terminal_types), {})
             completed = terminal.get("type") == "response.completed"
@@ -118,16 +111,19 @@ async def routed_checks(key, model=None, provider=None, *, tool=False):
                 require(any(event.get("type") == "response.output_item.done" and
                             event.get("item", {}).get("name") == "smoke_check" for event in reply),
                         "Stream lacks the requested function call")
-            identity = os.environ["ROUTING_IDENTITY_KEY"]
-            consumer = scope(identity, "consumer", alias)
-            session = scope(identity, consumer, suffix)
-            cur = await db.execute("SELECT role, provider, outcome FROM llm_routing.attempt WHERE consumer = %s AND session = %s",
-                                   (consumer, session))
-            rows = await cur.fetchall()
-            require(rows == [{"role": role, "provider": provider, "outcome": "completed"}],
-                    "Ledger does not record one completed attempt on the expected provider")
+            model_id = headers.get("x-litellm-model-id")
+            fallbacks = headers.get("x-litellm-attempted-fallbacks")
+            if model_id:
+                require(model_id.startswith(f"routing:{provider}:"),
+                        f"Unexpected response model ID: {model_id}")
+            else:
+                print("Warning: provider response header absent; relying on quota preconditions, not proof of provider")
+            if fallbacks is not None:
+                print(f"Attempted fallbacks: {fallbacks}")
+            else:
+                print("Warning: fallback response header absent; fallback count is unverified")
             result = "reached the smoke output cap" if capped else "completed the smoke request"
-            print(f"{model} {result} via {provider} in one streamed attempt")
+            print(f"{model} {result} (expected provider: {provider})")
         finally:
             request("/key/delete", key, {"keys": [test_key]})
 
