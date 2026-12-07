@@ -10,6 +10,14 @@ authoritative source for models (`model_list`), aliases and MCP servers
 embedding models. The gateway uses the LiteLLM image pinned in
 `deployment.yaml`; check the tag there for the currently deployed release.
 
+## Managed routing
+
+The prepared quota router prefers Codex for `agent/supervisor`, `agent/coder`,
+`agent/worker` and `agent/lightweight`, with an ordered OpenRouter fallback.
+`agent/decision` remains a direct OpenRouter alias. Direct `external/*` and
+`local/*` models remain unchanged. See [routing design and operations](../../../../docs/intelligent-llm-routing.md)
+for quotas, fail-safe behavior, validation and the two-step rollout.
+
 ## Master key
 
 The master key lies in `litellm-secret.yaml` (SOPS-encrypted, under
@@ -46,7 +54,7 @@ Konventionen:
   Präfix erkennbar extern geroutete Modelle
 * `model_info.mode` passend setzen (`chat`, `embedding`, …)
 * Nach Änderungen an `configmap.yaml` die Annotation
-  `llm.liske.cc/config-revision` am Deployment bumpen, damit der Pod
+  `llm.rohrbom.be/config-revision` am Deployment bumpen, damit der Pod
   die neue Config lädt
 
 Den neuen öffentlichen Namen an model-restricted Virtual Keys vergeben,
@@ -79,7 +87,7 @@ servers), `auth_type`/`auth_value` (bearer token from a SOPS secret via
 tool calls, LiteLLM default: 60 s). Set `server_id` once at creation and never
 change it afterwards — virtual-key permissions reference these IDs.
 
-After changes to `configmap.yaml`, bump the `llm.liske.cc/config-revision`
+After changes to `configmap.yaml`, bump the `llm.rohrbom.be/config-revision`
 annotation on the deployment. Netzwerk-/Sicherheitskontext und Inventar:
 Trilium `Kubernetes Cluster → AI-Infrastruktur → MCP-Server`.
 
@@ -173,10 +181,9 @@ have no default group. If the PVC is lost, repeat device authorization.
 LiteLLM refreshes on demand starting 60 seconds before expiry. Its
 authenticator reads and directly overwrites the JSON without a file lock or
 atomic replacement. A single replica and `Recreate` avoid overlap during
-Deployment rollouts, and the route sets `max_parallel_requests: 1` and
-`num_retries: 0` to limit overlapping routed attempts per proxy process.
-This limiter covers router attempts, so other processes, direct calls to the
-authenticator and out-of-band provider access can still race. Keep the PVC
+Deployment rollouts, while the direct Sol route retains `max_parallel_requests: 1`. Managed
+supervisor requests do not share that cap, so concurrent refreshes, other
+processes and out-of-band provider access can still race. Keep the PVC
 dedicated to this gateway and quiesce consumers during reauthentication.
 Treat a missing, invalid or rejected state as a signal to reauthenticate.
 

@@ -10,6 +10,8 @@ Checkliste aller Doku-Dateien in diesem Repo (Stand: 2026-12-02).
 
 ## docs/ – Aktive Dokumentation
 
+- [x] [`docs/intelligent-llm-routing.md`](docs/intelligent-llm-routing.md) – quota routing design, operations and rollout
+
 - [x] ~~`docs/setup.md`~~ – veraltet; Setup-Doku konsolidiert in Trilium („Neue Cluster-Node aufsetzen"), gelöscht (2026-12-02)
 - [x] ~~`docs/commands.md`~~ – nur Files auflisten & Zeilen zählen; als unnütz erachtet, gelöscht (2026-12-02)
 - [x] ~~`docs/sops.md`~~ – nach Trilium migriert („SOPS & Secrets"), gelöscht (2026-12-03)

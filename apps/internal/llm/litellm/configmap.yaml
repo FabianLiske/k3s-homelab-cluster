@@ -151,52 +151,54 @@ data:
           id: routing:openrouter:external/openrouter/solar-mini-4-5
           mode: chat
 
-      # Two LiteLLM deployments per agent group, selected by routing_hook.policy.
+      # Two deployments per agent group: order 1 Codex, order 2 OpenRouter. The hook filters Codex when quota is ineligible.
       - model_name: agent/supervisor
-        litellm_params: *codex_sol
+        litellm_params: {<<: *codex_sol, order: 1, max_parallel_requests: 8}
         model_info:
           id: routing:codex:agent/supervisor
           mode: responses
       - model_name: agent/supervisor
-        litellm_params: *openrouter_glm
+        litellm_params: {<<: *openrouter_glm, order: 2}
         model_info:
           id: routing:openrouter:agent/supervisor
           mode: chat
 
       - model_name: agent/coder
-        litellm_params: *codex_terra
+        litellm_params: {<<: *codex_terra, order: 1}
         model_info:
           id: routing:codex:agent/coder
           mode: responses
       - model_name: agent/coder
-        litellm_params: *openrouter_deepseek
+        litellm_params: {<<: *openrouter_deepseek, order: 2}
         model_info:
           id: routing:openrouter:agent/coder
           mode: chat
 
       - model_name: agent/worker
-        litellm_params: *codex_luna
+        litellm_params: {<<: *codex_luna, order: 1}
         model_info:
           id: routing:codex:agent/worker
           mode: responses
       - model_name: agent/worker
-        litellm_params: *openrouter_glm_flash
+        litellm_params: {<<: *openrouter_glm_flash, order: 2}
         model_info:
           id: routing:openrouter:agent/worker
           mode: chat
 
       - model_name: agent/lightweight
-        litellm_params: *codex_luna
+        litellm_params: {<<: *codex_luna, order: 1}
         model_info:
           id: routing:codex:agent/lightweight
           mode: responses
       - model_name: agent/lightweight
-        litellm_params: *openrouter_solar
+        litellm_params: {<<: *openrouter_solar, order: 2}
         model_info:
           id: routing:openrouter:agent/lightweight
           mode: chat
 
     router_settings:
+      num_retries: 0
+      max_fallbacks: 1
       model_group_alias:
         external/supervisor: external/codex/gpt-6.2-sol
         agent/decision: external/openrouter/jev-1.14

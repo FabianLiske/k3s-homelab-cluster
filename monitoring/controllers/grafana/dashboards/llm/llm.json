@@ -92,7 +92,7 @@
   },
   {
    "type": "timeseries",
-   "title": "Inter-Token Latenz \u2192 Tokens/s",
+   "title": "Inter-Token Latenz → Tokens/s",
    "datasource": "PBFA97CFB590B2093",
    "gridPos": {
     "h": 8,
@@ -1103,12 +1103,12 @@
    "id": 154,
    "fieldConfig": {
     "defaults": {
-      "unit": "wh",
-      "thresholds": {
-       "mode": "absolute",
-       "steps": [
-        {
-         "color": "blue",
+     "unit": "wh",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
         "value": null
        }
       ]
@@ -1123,7 +1123,7 @@
    "targets": [
     {
      "refId": "A",
-      "expr": "increase(hw_energy_joules_total{hw_sensor_location='card'}[24h]) / 3600",
+     "expr": "increase(hw_energy_joules_total{hw_sensor_location='card'}[24h]) / 3600",
      "legendFormat": "{{pci_bdf}}",
      "instant": true
     }
@@ -1326,8 +1326,8 @@
    },
    "targets": [
     {
-     "expr": "sum by(role,provider) (rate(llm_routing_requests_total[5m]))",
-     "legendFormat": "{{role}} · {{provider}}",
+     "expr": "sum by(role,provider,reason) (rate(llm_routing_requests_total[5m]))",
+     "legendFormat": "{{role}} / {{provider}} / {{reason}}",
      "refId": "A",
      "instant": false
     }
@@ -1380,112 +1380,9 @@
    }
   },
   {
-   "id": 207,
-   "type": "timeseries",
-   "title": "Gemeldete Tokens nach Provider",
-   "datasource": "PBFA97CFB590B2093",
-   "gridPos": {
-    "h": 8,
-    "w": 12,
-    "x": 0,
-    "y": 109
-   },
-   "targets": [
-    {
-     "expr": "sum by(provider) (increase(llm_routing_observed_tokens_total[1h]))",
-     "legendFormat": "{{provider}}",
-     "refId": "A",
-     "instant": false
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short"
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "table",
-     "placement": "bottom",
-     "calcs": []
-    }
-   },
-   "description": "Provider-Usage aus regulär abgeschlossenen Antworten."
-  },
-  {
-   "id": 208,
-   "type": "stat",
-   "title": "Gemeldete OpenRouter-Kosten seit Gateway-Start",
-   "datasource": "PBFA97CFB590B2093",
-   "gridPos": {
-    "h": 8,
-    "w": 12,
-    "x": 12,
-    "y": 109
-   },
-   "targets": [
-    {
-     "expr": "sum by(role) (llm_routing_reported_openrouter_usd_total)",
-     "legendFormat": "{{role}}",
-     "refId": "A",
-     "instant": true
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "unit": "currencyUSD"
-    },
-    "overrides": []
-   },
-   "options": {
-    "reduceOptions": {
-     "calcs": [
-      "lastNotNull"
-     ],
-     "fields": "",
-     "values": false
-    }
-   },
-   "description": "Von OpenRouter gemeldete Kosten verwalteter Routen. Der Zähler beginnt nach einem Gateway-Neustart bei null. Bei fehlender Usage, etwa nach Verbindungsabbruch, bleibt OpenRouter Activity maßgeblich."
-  },
-  {
-   "id": 209,
-   "type": "timeseries",
-   "title": "Schutzwarnungen nach Profil",
-   "datasource": "PBFA97CFB590B2093",
-   "gridPos": {
-    "h": 8,
-    "w": 12,
-    "x": 0,
-    "y": 117
-   },
-   "targets": [
-    {
-     "expr": "sum by(profile,limit) (increase(llm_routing_warnings_total[1h]))",
-     "legendFormat": "{{profile}} · {{limit}}",
-     "refId": "A",
-     "instant": false
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short"
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "table",
-     "placement": "bottom",
-     "calcs": []
-    }
-   }
-  },
-  {
    "id": 210,
    "type": "timeseries",
-   "title": "Abgewiesene Anfragen nach Profil",
+   "title": "Abgewiesene Anfragen nach Rolle",
    "datasource": "PBFA97CFB590B2093",
    "gridPos": {
     "h": 8,
@@ -1495,41 +1392,8 @@
    },
    "targets": [
     {
-     "expr": "sum by(profile,reason) (increase(llm_routing_rejections_total[1h]))",
-     "legendFormat": "{{profile}} · {{reason}}",
-     "refId": "A",
-     "instant": false
-    }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short"
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "table",
-     "placement": "bottom",
-     "calcs": []
-    }
-   }
-  },
-  {
-   "id": 211,
-   "type": "timeseries",
-   "title": "Provider- und Policy-Fehler",
-   "datasource": "PBFA97CFB590B2093",
-   "gridPos": {
-    "h": 8,
-    "w": 12,
-    "x": 0,
-    "y": 125
-   },
-   "targets": [
-    {
-     "expr": "sum by(provider,reason) (increase(llm_routing_errors_total[1h]))",
-     "legendFormat": "{{provider}} · {{reason}}",
+     "expr": "sum by(role,reason) (increase(llm_routing_rejections_total[1h]))",
+     "legendFormat": "{{role}} / {{reason}}",
      "refId": "A",
      "instant": false
     }
@@ -1582,69 +1446,43 @@
    }
   },
   {
-   "id": 213,
-   "type": "timeseries",
-   "title": "Token-Nutzung benannter API-Schlüssel",
+   "type": "stat",
+   "title": "Codex eligible",
    "datasource": "PBFA97CFB590B2093",
    "gridPos": {
-    "h": 8,
-    "w": 12,
+    "h": 4,
+    "w": 6,
     "x": 0,
-    "y": 133
+    "y": 109
    },
-   "description": "Erfasste Input-Tokens für verwaltete Routen. Der Alias stammt aus der administrativen Schlüsselerstellung.",
-   "targets": [
-    {
-     "expr": "sum by(api_key_alias,api_provider) (increase(litellm_input_tokens_metric_total{api_key_alias!~\"^(|None|unknown)$\",model_id=~\"routing:.*\"}[1h]))",
-     "legendFormat": "{{api_key_alias}} · {{api_provider}}",
-     "refId": "A"
-    }
-   ],
+   "id": 215,
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     }
     },
     "overrides": []
    },
    "options": {
-    "legend": {
-     "displayMode": "table",
-     "placement": "bottom",
-     "calcs": []
-    }
-   }
-  },
-  {
-   "id": 214,
-   "type": "timeseries",
-   "title": "Gemeldete OpenRouter-Kosten pro Stunde",
-   "datasource": "PBFA97CFB590B2093",
-   "gridPos": {
-    "h": 8,
-    "w": 12,
-    "x": 12,
-    "y": 133
+    "colorMode": "value",
+    "graphMode": "none"
    },
    "targets": [
     {
-     "expr": "sum by(role) (increase(llm_routing_reported_openrouter_usd_total[1h]))",
-     "legendFormat": "{{role}}",
-     "refId": "A"
+     "refId": "A",
+     "expr": "llm_routing_codex_eligible",
+     "instant": true,
+     "legendFormat": "eligible"
     }
-   ],
-   "fieldConfig": {
-    "defaults": {
-     "unit": "currencyUSD"
-    },
-    "overrides": []
-   },
-   "options": {
-    "legend": {
-     "displayMode": "table",
-     "placement": "bottom",
-     "calcs": []
-    }
-   }
+   ]
   }
  ]
 }

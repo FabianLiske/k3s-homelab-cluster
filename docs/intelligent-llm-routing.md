@@ -1,91 +1,125 @@
-# Intelligent LLM routing and usage protection
+# Minimal quota-based LiteLLM routing
 
-The [operations runbook](intelligent-llm-routing-operations.md) describes the production implementation and its current model catalog. This document retains the design and validation history. The deployed architecture uses one LiteLLM callback, a persistent App Server collector and a dedicated schema and database on the existing PostgreSQL server. The live rollout and observed model availability are recorded in the [validation report](intelligent-llm-routing-validation.md).
+This document describes the prepared v2 configuration, not proof of a live
+rollout. The gateway image and policy must be deployed together.
 
-Design for the homelab LiteLLM gateway, researched 2026-12-03. See the [implementation plan](intelligent-llm-routing-implementation.md) for the policy contract, state model, tests and rollout gates.
+## Goal and rules
 
-## Validation update
+The four managed groups `agent/supervisor`, `agent/coder`, `agent/worker`
+and `agent/lightweight` prefer the Codex subscription while both quota windows
+are below their thresholds. The version 2 policy sets both thresholds to 90%.
+A fresh observation below both thresholds permits Codex; reaching either
+threshold selects OpenRouter for new requests. A fresh observation after reset
+returns traffic to Codex automatically. Decisions are per request.
 
-The off-cluster proofs support keeping LiteLLM as the gateway and using narrow callbacks instead of replacing its router. The exact deployed image selected the ChatGPT or OpenRouter adapter behind one alias, and a forced wrong deployment was denied before reaching a mock upstream. Both API formats passed JSON, SSE and function-call tests. Deployment callbacks fired more than once for some bridged requests, so policy accounting must occur outside that repeated check. Native PostgreSQL-backed virtual keys also passed the role and route restrictions and concurrent attribution tests. The owner authorized an independent Codex App Server session. Its windows and reset timestamps matched headers returned by the existing gateway, and its own OAuth refresh succeeded. These results validate the selected account and role shape while leaving operational rollout and long-running refresh recovery to staging. [Validation results](intelligent-llm-routing-validation.md).
+`agent/decision` remains an alias for the direct OpenRouter decision model;
+`external/*` and `local/*` remain direct routes, outside managed routing.
+Virtual keys still enforce native model ACLs.
 
-## Current infrastructure
+## Order chain and evidence
 
-The design branch started from `fe9bc96a60f9acda62af52e7869691407973fa10` with a clean worktree. Read-only Kubernetes queries confirmed a ready LiteLLM gateway on `ghcr.io/berriai/litellm:v1.111.0` (running digest `sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46`), PostgreSQL 17.12 and Open WebUI v0.13.5. The live ConfigMap's embedded YAML matched the repository's parsed YAML byte for byte (SHA-256 `5063334d61e7dc4d811f7279c31186b6ef80a7a6382515636b5e812b660a5fb2`). Flux reported the apps and monitoring Kustomizations ready on `main@sha1:298586212450781aad95b9d472b6116fb24b65f1`. The branch base and Flux revision are different; the hash comparison establishes parity for this ConfigMap specifically.
+Each managed group contains a Codex deployment with `litellm_params.order: 1`
+and an OpenRouter deployment with `order: 2`. The hook filters deployments
+when Codex is ineligible; otherwise native LiteLLM selects the first order.
+`num_retries: 0` and `max_fallbacks: 1` allow one same-group fallback without
+retrying the first deployment. No client-visible fallback group or model-name
+rewrite is necessary. A Codex error before output may cause a paid OpenRouter
+attempt, including for client errors such as 400. A started stream must not be
+replayed or mixed with a second provider.
 
-- **Gateway and state.** `svc-llm` serves cluster clients via ClusterIP on port 4000 and LAN clients at `https://llm.liske.cc` via the TLS internal ingress. One gateway replica runs with `Recreate` on the heavy-compute node. PostgreSQL stores keys, admin configuration and spend records on a backed-up 5 GiB Longhorn volume. Gateway Redis is unconfigured. OpenRouter uses one shared upstream key. Flux watches `main`; the apps and monitoring trees are Kustomize-managed with SOPS age decryption. LiteLLM config edits require a pod-template revision change to reload. [Deployment](../apps/internal/llm/litellm/deployment.yaml) · [Ingress](../apps/internal/llm/litellm/ingress.yaml) · [PostgreSQL PVC](../apps/internal/llm/litellm/postgresql-pvc.yaml) · [Flux source](../clusters/k3s-homelab/flux-system/gotk-sync.yaml).
-- **Codex.** `external/codex/gpt-6.2-sol` calls `chatgpt/gpt-6.2-sol` via Responses, with a deployment parallel limit of one and zero configured route retries. The gateway's device OAuth credentials live in a separate Longhorn PVC without recurring backup labels, under a UID 65532 directory with private permissions. The v1.111.0 authenticator refreshes on demand starting 60 seconds before expiry and can overwrite the file directly. Its getter and account-ID derivation can write; an observer calling them from another process can race the inference path. The current parallel cap is per routed deployment/process, not an account-wide lock. The provider adapter sets upstream `store: false`, so the documented tool continuation sends explicit conversation items. Server-owned subscription OAuth differs from the v1.111.0 Codex pass-through, which accepts only `models` and `responses` and requires separate client ChatGPT and gateway credentials. It supplies no usage endpoint for the server-owned integration. [Gateway runbook](../apps/internal/llm/litellm/README.md) · [Authenticator](https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/llms/chatgpt/authenticator.py) · [Responses adapter](https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/llms/chatgpt/responses/transformation.py) · [Pass-through source](https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/proxy/pass_through_endpoints/codex_passthrough_endpoints.py).
-- **Tools and consumers.** Open WebUI is configured for the cluster LiteLLM URL and a secret-backed key. Some RAG or tool traffic takes other paths. LiteLLM's MCP registry includes Trilium, UniFi, price check, knowledge and OCI registry with stable IDs referenced by ACLs. Preserve these routes, SOPS keys and IDs. A client-side MCP call or direct provider request is outside the inference gateway's visibility. OpenCode and Hermes binaries were present locally; their version commands attempted writes outside the design workspace. The local Codex CLI reported 0.173.0. OpenClaw was absent from the queried PATH and cluster deployment list. Active profiles, live virtual-key ACLs, credentials and production requests were outside the inspection; consumer wire behavior is a staging gate. [Gateway configuration](../apps/internal/llm/litellm/configmap.yaml) · [Open WebUI deployment](../apps/internal/llm/open-webui/deployment.yaml).
-- **Monitoring.** Prometheus v3.14.0 scrapes LiteLLM `/metrics` with a secret-backed bearer. Grafana 13.2.1 provisions an LLM dashboard with requests, tokens, spend, users, latency and local inference metrics. The repo configures Promtail and Loki 3.3.2 and a Grafana Loki datasource. Use these paths for the new metrics and audit events, with a staging check that the pipeline actually scrapes and ingests them. [Prometheus scrape](../monitoring/controllers/prometheus/configmap.yaml) · [LLM dashboard](../monitoring/controllers/grafana/dashboards/llm/llm.json) · [Dashboard provisioning](dashboards.md).
+The design is based on inspection of the pinned LiteLLM router source:
+`litellm_types/router.py` and `types/litellm_params.py` define `order`,
+`utils.py` reads and selects it, and `router_rust/core.py` implements the
+order fallback and per-attempt deployment filter. A prior local runtime probe
+observed Codex preference, a Codex-to-OpenRouter hop before the first chunk,
+and no hop after content. These probes are not evidence for the new image or
+for the Responses endpoint: the native contract suite on the exact candidate
+digest is the deployment gate, and must be repeated for image upgrades.
 
-| Existing name | Target today | Design treatment |
-| --- | --- | --- |
-| `agent/supervisor` | `openrouter/z-ai/glm-5.3` | Pilot a role group with GLM and the existing Codex model, gated per API shape and profile. |
-| `agent/coder` | `openrouter/deepseek/deepseek-v4.1-flash-1017` | Add Codex eligibility after coding and tool compatibility tests. Current DeepSeek route requests max reasoning and price-sorted OpenRouter endpoints with provider fallbacks and required parameter support. |
-| `agent/worker` | `openrouter/z-ai/glm-5.3-flash` | Paid worker with protection enabled first; keep Codex capacity for higher priorities by default. |
-| `external/supervisor` | existing Codex Responses deployment | Preserve as an explicit Codex-only route for entitled keys, with the same account protections when migrated. |
-| `agent/lightweight`, `agent/decision` | Solar Mini 4.5, Jev 1.14 | Preserve mapping; Jev's decision API requires a separate route coverage test before managed use. |
-| `local/*`, `external/*` | Qwen chat/embeddings and explicit provider models | Preserve discoverability and existing authorized uses during migration. Managed keys cannot invoke external candidate names directly. |
+## Quota and fail-safe
 
-Existing aliases are static mappings onto public deployment names. The pilot uses new role model groups with deployment IDs declared explicitly. Group names become the permanent public contract when clients are migrated. Grant the group, test discovery with the restricted key, then revoke the old external grants for that managed credential. Key lists that are empty or grant all models can bypass alias-only enforcement and must be migrated or kept outside the protected cohort. Allow embeddings through a specific entitlement where required. Keep one capacity scope per OAuth account plus an account-level guard across role groups even when each role has a separate deployment ID referencing the same model.
+The collector writes the subscription observation to `llm_routing.quota`.
+The gateway reads it using a read-only role with short timeouts and a five
+second cache. `quota_denial` validates status, account/workspace fingerprint,
+freshness, both windows, percentages, reset timestamps and blocked state.
+The gateway also checks its inference account against the configured account
+fingerprint; collector and inference OAuth credentials remain separate.
 
-Before any managed Codex pilot, bring every gateway route using its server-owned OAuth account under the same account guard or explicitly disable the uncovered route for that window. This includes the underlying direct Codex model, its legacy alias and any internal inference paths that can dispatch it. A dedicated operator credential can opt into the important profile, subject to the same account guard. Codex clients outside LiteLLM remain an external source of usage.
+Missing, stale, malformed, blocked or mismatched data and database errors
+exclude Codex and select OpenRouter, rather than blocking all requests. A
+past reset remains ineligible until a fresh collector observation arrives.
+OpenRouter being unavailable does not permit a quota-ineligible Codex attempt.
+Paid traffic can therefore increase during a prolonged collector outage.
+Use an independent OpenRouter spending limit as a backstop.
 
-## Codex quota feasibility
+The API requires complete client-supplied context. Provider-owned continuation
+state is rejected before dispatch, while `reasoning_details` is allowed.
+Client routing overrides are rejected. Tool results can continue with matching
+`call_id` and explicit history; upstream Codex storage remains disabled.
 
-OpenAI documents the Codex App Server `account/rateLimits/read` RPC. It reports percentage used, nullable duration and reset timestamp, and can return several buckets by limit ID and additional spend/credit fields. The shorter and longer windows depend on plan, account and bucket. Match by observed bucket and duration, with 300 and 10,080 minutes as initial expected windows for the pilot, rather than assigning semantics by the primary/secondary position. Compute *remaining percent* as 100 minus reported utilization. A remaining token or request count cannot be derived from this snapshot. Context, model, tools, reasoning and caching affect quota consumption. Credits or reset credits also have distinct semantics, and paid-credit use can require an account-side restriction. [App Server specification](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt) · [Quota schema](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json) · [OpenAI pricing and usage windows](https://learn.chatgpt.com/docs/pricing).
+## Components
 
-| Signal or integration | Assessment |
-| --- | --- |
-| App Server with its own supported ChatGPT login | **Preferred.** A private collector uses a pinned Codex binary and local stdio, in its own state directory, and exports only validated account-bound quota snapshots. No new reader of LiteLLM's refresh token. Verify that the collector observes the exact account/workspace and buckets used by the gateway and that separate login coexists safely. Requires a second OAuth session, isolated storage and reauthentication procedures. |
-| App Server with documented `chatgptAuthTokens` | Technically plausible access-token handoff with account data and an external refresh contract. Requires integrating with the gateway credential owner; copying a token once will go stale and lending the token to another network service expands exposure. Consider only if isolated login fails and a single-owner in-process handoff is justified. |
-| Direct backend usage request with LiteLLM OAuth | OpenAI's own Codex backend client implements a ChatGPT backend `wham/usage` read. Source proves the client uses it; scope, support and payload stability for this integration are unverified. The current LiteLLM provider supplies OAuth for inference and does not implement this reader. Keep direct access disabled by default. If ever approved, isolate it as a replaceable fixed-origin adapter, bound polling, read an unexpired credential without touching refresh state, and stop on auth/schema failure. Do not mount the gateway token store into another writer. |
-| Inference response headers and errors | OpenAI's Codex source parses per-bucket header families. LiteLLM's tagged ChatGPT Responses transform attaches raw headers on the completed response. This supports an experiment, not a guarantee of hook visibility across JSON, SSE, errors or native branches. Headers alone provide no cold-start/idle refresh and may lack windows. Explicit quota denials take precedence over a favorable snapshot. Validate selected fields before using them as supplemental evidence. |
-| Manual snapshot or native usage counters | Useful for shadow-mode fixtures or an operator diagnostic. LiteLLM request/token counters approximate local pressure. They cannot represent absolute remaining capacity or account activity outside this gateway. |
+- `apps/internal/llm/litellm/configmap.yaml`: catalog, native order and aliases.
+- `apps/internal/llm/litellm/routing/policy.json`: freshness and thresholds.
+- `containers/litellm-routing/`: gateway hook, quota validation and collector.
+- `tools/llm-routing/smoke.py`: health, model, MCP and optional inference checks.
+- PostgreSQL retains the quota and existing schema; the new gateway does not
+  write a routing attempt ledger. The collector code is unchanged.
+- Grafana shows collector health, quota, eligibility, routing and native spend.
 
-For the current Plus account, live polling verified the 300- and 10,080-minute windows, selected workspace binding and independent refresh. One short gateway request confirmed cross-session quota observation. Treat the observed percentage movement as shared-account usage rather than an exact per-request conversion. Re-verify account binding when provisioning or changing the workspace. If no approved source passes validation, managed roles route to their compatible paid candidates within budget; Codex stays unavailable to managed traffic. Feed health, stale data and confirmed quota exhaustion have distinct reasons and metrics. The gateway never auto-redeems credits. Verify the account credit setting and spend-control behavior before enabling a subscription-only guarantee; unknown paid-overage eligibility excludes Codex for that profile until verified. [External auth contract](https://learn.chatgpt.com/docs/app-server) · [OpenAI backend client](https://github.com/openai/codex/blob/main/codex-rs/backend-client/src/client/rate_limit_resets.rs) · [OpenAI Codex header parser](https://github.com/openai/codex/blob/main/codex-rs/codex-api/src/rate_limits.rs).
+Unit tests: `python3 -m unittest discover -s containers/litellm-routing -p 'test_*.py'`.
+The native contract suite runs
+`ROUTING_TEST_IMAGE=<candidate> containers/litellm-routing/run-native-tests.sh`
+against a disposable PostgreSQL and the pinned image, without external network
+access.
 
-## Options and recommendation
+## Operations
 
-| Approach | Benefits | Tradeoffs and suitability |
-| --- | --- | --- |
-| Native LiteLLM model groups, budgets, rates and fallbacks | Lowest operational cost. Native ACLs, translation, logging and common request controls. v1.111.0 includes pre-routing USD reservation code when a budget counter and priced request estimate are available. | Native features cover useful backstops. They lack the external Codex quota rules, a common per-run ledger across models, reserve priorities and custom anomaly policy. USD reservation can be skipped for unpriced/zero-cost estimates; routed cost after authentication may differ. Native iteration limiter uses a session cache key with no caller scope in the tagged implementation and can fall back to in-memory state. Do not rely on it as the per-run security boundary. |
-| Router strategy plugin | Direct deployment selection and access to router options. | The pinned release exposes programmatic `register_plugin`; the older `set_custom_routing_strategy` is deprecated. The registered plugin can replace general selection for the entire Router. The proxy also needs authenticated identity, reservation lifecycle, and endpoint coverage. Higher upgrade and blast-radius cost than narrowing candidate selection for specific role groups. |
-| LiteLLM callbacks | Uses the existing gateway and preserves native provider adapters and serving API. Tagged source exposes proxy pre-call, routing filter, deployment pre-call, per-attempt failure/success and streaming hooks. | Callback ordering, metadata transport across Python/Rust, and final settlement differ by request path. Validate on the exact image digest and enforce coverage before enabling a provider. Run custom logic for explicitly managed flows only. |
-| Front proxy or external inline policy service | Independent release cadence and potentially centralized enforcement across gateways. A front proxy can make request admission and stream lifetime explicit. | A front proxy adds auth delegation, protocol/SSE handling, network hops, error translation and bypass prevention. A synchronous policy service still needs a LiteLLM adapter or interception point. Extra availability dependency at current scale. Revisit for multiple gateways or if the pinned callback contract cannot provide a reliable attempt gate. |
-| Native gateway + narrow hooks + asynchronous quota collector | **Recommended.** Reuse native ACLs, provider adapters and telemetry. Put custom selection and reservations behind an authenticated gateway hook and an independent snapshot feed. Idle polling cannot stall an inference request; raw OAuth never enters policy storage. | Small version-pinned extension image, separate quota collector and staging contract tests. Start with native controls on the paid pilot; add a durable transaction ledger for custom aggregate hard limits. Protect paid routes even if there is no quota feed. |
+Check `llm_routing_codex_eligible`,
+`llm_routing_requests_total{role,provider,reason}` and quota errors alongside
+collector health and observation age. Native `litellm_spend_metric_total`
+provides spend telemetry; it is not a budget enforcement mechanism. An alert
+for `codex_quota_collector_healthy == 0` or an observation older than 300s
+should warn that traffic can be paid. Verify alert configuration separately.
 
-[Native virtual keys](https://docs.litellm.ai/docs/proxy/virtual_keys) · [LiteLLM routing and affinity](https://docs.litellm.ai/docs/routing) · [Tagged budget reservation](https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/proxy/spend_tracking/budget_reservation.py) · [Tagged iteration limiter](https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/proxy/hooks/max_iterations_limiter.py) · [Tagged router registration](https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/router_rust/core.py) · [Proxy hook docs](https://docs.litellm.ai/docs/proxy/call_hooks) · [Tagged hook signatures](https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/integrations/custom_logger.py).
+Investigate stale observations, account mismatches and auth failures without
+printing OAuth state or credentials. For gateway reauthentication, quiesce
+consumers and follow the device authorization procedure in the
+[LiteLLM README](../apps/internal/llm/litellm/README.md); the collector uses
+separate credentials. Preserve both auth PVCs. The direct Sol alias retains
+its existing concurrency cap; managed supervisor does not share that cap.
+Concurrent refresh remains a risk and requires operational care.
 
-## Component responsibilities and data flow
+Live health/model/MCP checks require cluster-read authorization. The routed
+smoke checks the quota snapshot; `--model ... --provider ...` creates a
+short-lived key and sends inference, potentially incurring cost. Obtain
+separate inference approval. The provider header is checked when exposed;
+otherwise the quota precondition is not proof of actual provider selection.
 
-```mermaid
-flowchart LR
-    C[Consumer with virtual key] --> L[LiteLLM gateway]
-    L --> H[Policy hooks]
-    H --> S[(Policy database in existing PostgreSQL)]
-    Q[Codex App Server collector] -->|Sanitized quota snapshots| S
-    Q -->|Account quota read| A[ChatGPT account]
-    L -->|Admitted Codex attempt| A
-    L -->|Admitted paid attempt| O[OpenRouter]
-    L -->|Metrics and redacted events| M[Prometheus and Loki]
-    M --> G[Grafana]
-```
+## Two-step rollout and rollback
 
-LiteLLM authenticates and applies native controls. The extension derives authenticated scope and normalized request features, filters configured role candidates and commits the budget and concurrency reservation before dispatch. LiteLLM translates and streams the chosen request. Once custom accounting is implemented, the extension settles actual usage when reliable, retains a conservative charge on ambiguous outcomes, records the routing decision, and updates any session pin or provider cooldown. The deployment callback validates the already-made decision idempotently because a single bridged request can enter it twice. The collector writes independently of request traffic. Policy state uses a dedicated database and roles on the existing PostgreSQL instance; there is no Redis requirement for MVP. Keep the admission code stateless outside PostgreSQL so restart or later scaling does not reset active spending windows.
+1. Merge only gateway implementation/tests first, retaining the old deployment
+   image and policy. Build and publish the candidate image using the workflow.
+2. Verify its immutable digest and run the complete native contract suite
+   against that exact image, including Responses, streaming, ACL and fail-safe
+   cases. Obtain independent review before activation.
+3. Replace the deliberately invalid digest placeholder in `deployment.yaml`
+   with the verified digest. Commit the image, policy, catalog, revision,
+   dashboard, smoke and docs together. Push/reconciliation is production
+   deployment and requires separate authorization. The policy ConfigMap hash
+   changes and the catalog revision triggers a restart.
+4. After authorized deployment, check readiness, models, MCP, logs, metrics and
+   collector freshness; separately approve inference and any paid threshold
+   test. Observe natural threshold/reset transitions. A render is not live proof.
 
-## Continuity, cache and consumer impact
+If activation fails, revert the entire second commit to restore the previous
+image, policy and catalog together. Retain the database, schema and collector
+PVCs. Do not mix the old image with policy v2. Stop and investigate unexpected
+provider selection, stale quota, failed contract tests or cost spikes.
 
-Separate prompt cache affinity from protocol state. Session affinity sticks to the previously successful eligible deployment for replayable conversations. Compatibility and hard policy can override a pin. Stateful Responses chains, encrypted reasoning, provider-specific tools/files and incomplete tool call sequences require exact deployment/account or a client-driven restart with portable context. A chain's response ID conveys routing information; it does not recreate provider-side state. Keep OAuth model permission narrow during rollout. Chat and Responses can require different candidate lists for the same role. Native Responses-to-Chat translation exists but each model and capability combination requires a fixture. For essential fields, eligibility must check the actual adapter behavior, since the current global `drop_params: true` can otherwise silently drop them. [Tagged Responses affinity check](https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/router_utils/pre_call_checks/responses_api_deployment_check.py) · [LiteLLM endpoint support](https://docs.litellm.ai/docs/supported_endpoints).
+## Non-goals
 
-OpenRouter may choose different underlying endpoints for the same model, and provider-level routing controls affect cache hit rate and capability. Its cache docs describe automatic stickiness and an explicit `session_id` for supported requests. Only use a provider-scoped opaque derivation after verifying LiteLLM preserves the field, its privacy impact and its behavior with price sorting and provider fallback. Continue to count full input for anomaly limits even for cached tokens. For economics use reported billed cost and input/cached-read/cache-write/output breakdown. Compare against same-model uncached rates and quantify the extra uncached prefix on a switch. Avoid double-counting cache writes or reasoning already included in totals. No fixed cache discount is assumed. The budgeting estimator uses an upper price bound; cache hit forecasts never authorize extra spend. Leave gateway response caching out of scope for agent and tool traffic. [OpenRouter prompt caching](https://openrouter.ai/docs/guides/best-practices/prompt-caching) · [Provider routing](https://openrouter.ai/docs/guides/routing/provider-selection) · [Usage accounting](https://openrouter.ai/docs/cookbook/administration/usage-accounting) · [Tagged OpenRouter adapter](https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/llms/openrouter/chat/transformation.py).
-
-At research time OpenRouter listed GLM 5.3 Flash on Pareto Inference at USD 0.0375 per million input tokens and USD 0.0075 per million cache-read tokens. Losing a warm 100,000-token prefix there adds USD 0.003 in input cost. Twelve such turns with a cold first turn would cost USD 0.012 for that prefix with eleven hits versus USD 0.045 if all twelve were cold, before output and other fees. Relace's published input and cache-read rates for the same model were much closer. The incident's reported USD 6 over 250 million input tokens works out to USD 0.024 of total inference spend per million prompt tokens, with unknown provider mix, output and cache share. Treat these numbers as illustrations. Catalog ceilings must use the exact enabled endpoint set and current billing rules. [GLM 5.3 Flash endpoint prices](https://openrouter.ai/z-ai/glm-5.3-flash) · [GLM 5.3 pricing](https://openrouter.ai/z-ai/glm-5.3) · [DeepSeek V4.1 Flash 1017 endpoint prices](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1017).
-
-| Consumer | MVP changes | Optional session/run instrumentation |
-| --- | --- | --- |
-| OpenCode | Set the custom OpenAI-compatible provider to LiteLLM with a restricted virtual key and role IDs. Register compatible context and output limits; capture traffic before enabling Codex for its chosen endpoint. | Probe installed client for `x-session-id` and `x-parent-session-id` on the custom provider. Proxy parsing exists in v1.111.0. Custom static headers alone cannot supply a changing run ID; use a client integration only if the probe fails or stronger run grouping is needed. |
-| Hermes | Point the custom provider, scheduled workflows and applicable auxiliary routes to LiteLLM. Separate automation and interactive keys. Preserve existing reasoning/tool compatibility via a canary. | Propagate conversation and invocation identifiers from the runtime where available. Confirm that auxiliary/model fallback requests are covered before claiming per-run attribution. |
-| OpenClaw | Configure a custom LiteLLM provider with the supported adapter for Chat or Responses, a restricted key, and role entries. Cover background, nested and fallback model paths. | Add a stable invocation ID and child-to-parent correlation after confirming the deployed runtime's request builder. |
-| Open WebUI | Use existing connection and select a managed role; make sure the stored connection agrees with the manifest and keep embeddings explicit. | Shared key gives consumer-level attribution. Use a narrowly forwarded opaque chat ID if the installed connection supports it. Avoid a global user-info forwarding switch just for affinity; verify any connection customization against v0.13.5. Background title/summary jobs need their own policy or must share the aggregate key guard. |
-
-No consumer-side quota integration is required. Any consumer sending a virtual key and a supported model role receives gateway protections with or without a session ID. Explicit run IDs, tool results and whether an agent made useful progress are stronger signals that only its runtime can supply. [OpenCode provider docs](https://opencode.ai/docs/providers/) · [Hermes custom providers](https://hermes-agent.nousresearch.com/docs/integrations/providers) · [OpenClaw configuration](https://docs.openclaw.ai/gateway/configuration-reference) · [Open WebUI compatible providers](https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-openai-compatible/) · [Tagged session parsing](https://github.com/BerriAI/litellm/blob/v1.111.0/litellm/proxy/litellm_pre_call_utils.py).
+No session pinning, routing-specific concurrency admission, token reservations,
+usage ledger, consumer profiles, budget management or settlement. LiteLLM's
+native limits and external provider controls still apply. No mid-stream
+continuation, automatic cluster mutation or unauthorised live inference.

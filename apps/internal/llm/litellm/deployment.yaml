@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       annotations:
-        llm.rohrbom.be/config-revision: "native-agent-groups-v1"
+        llm.rohrbom.be/config-revision: "minimal-quota-routing-v1"
         llm.rohrbom.be/secret-revision: "2026-09-05-rotate-1"
       labels:
         app.kubernetes.io/name: litellm
@@ -88,7 +88,7 @@ spec:
                 - ALL
       containers:
         - name: litellm
-          image: ghcr.io/fabianliske/k3s-homelab-cluster/llm-routing-gateway@sha256:5618e6be06ed1f9df1f2bb53184189e5dfa3717ea94303a3c43aef7d66889376
+          image: ghcr.io/fabianliske/k3s-homelab-cluster/llm-routing-gateway@sha256:96c8983853a75f79916fc5121c4add0f358c8552907d0c89afa3d2f67fe48feb
           imagePullPolicy: IfNotPresent
           command:
             - sh
