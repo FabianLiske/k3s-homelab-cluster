@@ -2,7 +2,7 @@
 ARG LITELLM_IMAGE=ghcr.io/berriai/litellm@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46
 FROM ${LITELLM_IMAGE} AS routing
 ENV PYTHONPATH=/opt/llm-routing PYTHONDONTWRITEBYTECODE=1
-COPY --chmod=0555 routing_config.py routing_hook.py routing_store.py /opt/llm-routing/
+COPY --chmod=0555 routing_config.py routing_hook.py routing_store.py routing_policy.py /opt/llm-routing/
 
 FROM ${LITELLM_IMAGE} AS chatgpt-auth-patch
 USER 0:0
