@@ -117,7 +117,10 @@ def _sync_age(state: dict | None) -> float | None:
 def build_app(cfg: ServiceConfig) -> "AuthMiddleware":
     """Baut die komplette ASGI-App (FastAPI + Auth + MCP)."""
     qdrant = QdrantStore(cfg.qdrant_url, cfg.qdrant_api_key, timeout=cfg.http_timeout)
-    embedder = Embedder(cfg.embed_url, timeout=cfg.http_timeout)
+    embedder = Embedder(
+        cfg.embed_url, cfg.embed_model, api_key=cfg.embed_api_key,
+        batch_size=cfg.embed_batch_size, timeout=cfg.embed_timeout,
+    )
     writer = TriliumWriter(
         TriliumClient(cfg.trilium_url, cfg.trilium_token, timeout=cfg.http_timeout),
         cfg.sync_admin_url,

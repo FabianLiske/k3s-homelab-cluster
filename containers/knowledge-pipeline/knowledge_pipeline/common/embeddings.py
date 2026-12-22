@@ -1,10 +1,4 @@
-"""Embedding-Client (Qwen3-Embedding-0.6B, OpenAI-kompatibel via TEI /v1/embeddings).
-
-TEI 1.9 akzeptiert auf /embed nur das strukturierte EmbedRequest; wir nutzen
-bewusst den OpenAI-kompatiblen Endpunkt, weil derselbe Request-Formatweg auch
-ueber LiteLLM (local/qwen-3-embedding-0.6b) und damit Open-WebUI laeuft —
-identischer Vektorraum auf allen Wegen.
-"""
+"""OpenAI-kompatibler Embedding-Client."""
 
 from __future__ import annotations
 
@@ -15,28 +9,23 @@ import requests
 
 log = logging.getLogger(__name__)
 
-# TEI limitiert Batch-Input auf 8192 Token; unsere Chunks bleiben weit
-# darunter. 8/Call: Der Candle-CPU-Backend von TEI 1.9 erzwingt
-# max_batch_requests=4, ein Mini-Batch dauert auf wk-5 ca. 20-30s — 8 Inputs
-# bleiben damit unter der 120s-Client-Timeout auch bei CPU-Last (bei 32
-# Inputs sind es 8 Mini-Batches = >120s, das hat Notes dauerhaft
-# fehlschlagen lassen).
-BATCH_SIZE = 8
-
-# Gesprochener Modell-Name des TEI-Services (--served-model-name)
-SERVED_MODEL = "local-embedding"
-
-
 class EmbedError(RuntimeError):
     pass
 
 
 class Embedder:
-    def __init__(self, url: str, timeout: float = 120.0, max_attempts: int = 4):
+    def __init__(self, url: str, model: str, api_key: str = "", batch_size: int = 8,
+                 timeout: float = 120.0, max_attempts: int = 4):
         self.url = url.rstrip("/")
+        if batch_size <= 0:
+            raise ValueError("Embedding-Batch-Groesse muss positiv sein")
+        self.model = model
+        self.batch_size = batch_size
         self.timeout = timeout
         self.max_attempts = max_attempts
         self.session = requests.Session()
+        if api_key:
+            self.session.headers["Authorization"] = f"Bearer {api_key}"
         self.calls = 0
 
     def _post(self, payload: list[str]) -> list[list[float]]:
@@ -45,7 +34,7 @@ class Embedder:
             try:
                 r = self.session.post(
                     f"{self.url}/v1/embeddings",
-                    json={"model": SERVED_MODEL, "input": payload},
+                    json={"model": self.model, "input": payload},
                     timeout=self.timeout,
                 )
                 if r.status_code == 200:
@@ -77,8 +66,8 @@ class Embedder:
         if not texts:
             return []
         out: list[list[float]] = []
-        for i in range(0, len(texts), BATCH_SIZE):
-            out.extend(self._post(texts[i : i + BATCH_SIZE]))
+        for i in range(0, len(texts), self.batch_size):
+            out.extend(self._post(texts[i : i + self.batch_size]))
         return out
 
     def embed_query(self, text: str) -> list[float]:

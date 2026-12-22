@@ -10,20 +10,32 @@ Zwei Komponenten in einem Image
 
 Einbauort: `apps/internal/rag/` (Flux). Node-Selector `heavy-compute` (wk-4), direkt
 neben Qdrant. Build: GitHub-Action `build-knowledge-pipeline-image` (Push auf main,
-Pfad `containers/knowledge-pipeline/**`) → Tags `latest` + `sha-<commit>`.
+Pfad `containers/knowledge-pipeline/**`) → Tags `latest` + voller Commit-SHA.
 
 ## Datenfluss
 
 ```
 Trilium (ETAPI, #noIndex-Ausnahme, Calendar exkl.)
   → kb-sync: Markdown-Extraktion (PDF via Docling-Serve), Chunking
-  → Embedding: Qwen3-Embedding-0.6B (1024d) via TEI (embeddings.svc-llm:8080)
+  → Embedding: konfigurierbar via LiteLLM/OpenRouter Qwen3-Embedding-8B (4096d)
   → Qdrant `kb` (named vector "dense" + BM25-Sparse) + Parent-Text für Zitate
 
 knowledge-service:
   /search    Hybrid (dense + BM25, RRF), Filter source/path/label, optional parent_text
   /mcp       MCP-Tools (Streamable HTTP): search_knowledge, remember, forget, status
 ```
+
+## Embedding-Konfiguration
+
+- `EMBED_URL`: Basis-URL, Default `http://litellm.svc-llm.svc.cluster.local:4000`;
+  der Client ergänzt `/v1/embeddings`.
+- `EMBED_MODEL`: Default `external/openrouter/qwen3-embedding` (Qwen3-Embedding-8B).
+- `EMBED_DIM`: Default `4096` (nur kb-sync).
+- `EMBED_API_KEY`: optionaler LiteLLM Virtual Key; ohne Wert kein Authorization-Header.
+- `EMBED_BATCH_SIZE`: Inputs pro Request, Default `8`.
+- `EMBED_TIMEOUT`: Request-Timeout in Sekunden, Default `120`.
+
+Diese Defaults beschreiben die Code-Konfiguration, nicht den Deployment-Zustand.
 
 ## Secrets (SOPS, `apps/internal/rag/knowledge-pipeline-secret.yaml`)
 
@@ -49,7 +61,7 @@ LiteLLM-Gateway nutzt einen eigenen Readwrite-Key aus
 ## Zugriff & Absicherung
 
 - NetPols: kb-sync/knowledge-service sprechen nur DNS, Qdrant, Docling, Trilium-ETAPI,
-  TEI-Embeddings; Ingress auf knowledge-service nur aus `svc-rag` und `svc-llm`;
+  den konfigurierten Embedding-Endpunkt; Ingress auf knowledge-service nur aus `svc-rag` und `svc-llm`;
   Qdrant zusätzlich von `svc-llm` (OWUI External Knowledge Source).
 - Alle API-/MCP-Pfade außer `/healthz`, `/metrics` erfordern Bearer-Token
   (`Authorization: Bearer <key>`); Rollen `read` / `readwrite` via `KNOWLEDGE_API_KEYS`.
@@ -72,7 +84,7 @@ LiteLLM-Gateway nutzt einen eigenen Readwrite-Key aus
      `source.config: {content_field: payload.content, metadata_field: payload.metadata,
      document_id_field: payload.note_id, vector_field: dense}`.
      Embedding-Modell muss identisch zum Index sein
-     (`RAG_EMBEDDING_MODEL=local/qwen-3-embedding-0.6b` via LiteLLM).
+     (bei den neuen Defaults `external/openrouter/qwen3-embedding` via LiteLLM).
      Die EKS läuft direkt gegen Qdrant (NetPol svc-llm → 6333), nicht über
      knowledge-service.
 
@@ -95,7 +107,7 @@ python3 tools/kb-eval/owui-setup.py
 - Deployment ist auf den CI-Build gepinnt (Tag = voller Commit-SHA des main-Merge,
   `imagePullPolicy: IfNotPresent`, wie bei unifi-mcp): Fuer ein Update nach dem
   Build den Tag in beiden Deployments auf die neue SHA setzen und mergen.
-- Embedding-Modellwechsel ⇒ `CHUNKER_VERSION`/`embed_model` ändert den Inhalt-Hash,
-  d. h. vollständiger Reindex (wie oben bei Neustart) — kein manuelles Aufräumen nötig.
+- Ein Modell- oder Dimensionswechsel erfordert eine geplante Migration der Qdrant-
+  Kollektion und einen vollständigen Reindex; bestehende Vektoren sind nicht kompatibel.
 - OWUI EKS = reine Dense-Retrieval (kein RRF); die Hybrid-Qualität kommt über
   den MCP-Weg (`search_knowledge`).

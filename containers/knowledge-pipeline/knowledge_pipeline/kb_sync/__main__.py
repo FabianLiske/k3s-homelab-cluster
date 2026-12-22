@@ -27,7 +27,10 @@ def main() -> int:
     qdrant = QdrantStore(cfg.qdrant_url, cfg.qdrant_api_key, timeout=cfg.http_timeout)
     trilium = TriliumClient(cfg.trilium_url, cfg.trilium_token, timeout=cfg.http_timeout)
     docling = DoclingClient(cfg.docling_url, cfg.docling_api_key, timeout=900)
-    embedder = Embedder(cfg.embed_url, timeout=cfg.http_timeout)
+    embedder = Embedder(
+        cfg.embed_url, cfg.embed_model, api_key=cfg.embed_api_key,
+        batch_size=cfg.embed_batch_size, timeout=cfg.embed_timeout,
+    )
     state = State(cfg.state_db)
     engine = SyncEngine(cfg, qdrant, trilium, docling, embedder, state)
     metrics = MetricsState()

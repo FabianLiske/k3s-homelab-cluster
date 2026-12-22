@@ -34,6 +34,9 @@ class SyncConfig:
     docling_api_key: str
     embed_url: str
     embed_model: str
+    embed_api_key: str
+    embed_batch_size: int
+    embed_timeout: float
     embed_dim: int
     sync_interval: float
     exclude_paths: tuple[str, ...]
@@ -52,9 +55,12 @@ class SyncConfig:
             trilium_token=_require("TRILIUM_TOKEN"),
             docling_url=_url("DOCLING_URL", "http://docling-serve.svc-rag.svc.cluster.local:80"),
             docling_api_key=os.environ.get("DOCLING_API_KEY", "").strip(),
-            embed_url=_url("EMBED_URL", "http://embeddings.svc-llm.svc.cluster.local:8080"),
-            embed_model=os.environ.get("EMBED_MODEL", "Qwen/Qwen3-Embedding-0.6B").strip(),
-            embed_dim=int(os.environ.get("EMBED_DIM", "1024")),
+            embed_url=_url("EMBED_URL", "http://litellm.svc-llm.svc.cluster.local:4000"),
+            embed_model=os.environ.get("EMBED_MODEL", "external/openrouter/qwen3-embedding").strip(),
+            embed_api_key=os.environ.get("EMBED_API_KEY", "").strip(),
+            embed_batch_size=int(os.environ.get("EMBED_BATCH_SIZE", "8")),
+            embed_timeout=float(os.environ.get("EMBED_TIMEOUT", "120")),
+            embed_dim=int(os.environ.get("EMBED_DIM", "4096")),
             sync_interval=float(os.environ.get("SYNC_INTERVAL", "300")),
             exclude_paths=tuple(
                 p.strip()
@@ -82,6 +88,9 @@ class ServiceConfig:
     trilium_token: str
     embed_url: str
     embed_model: str
+    embed_api_key: str
+    embed_batch_size: int
+    embed_timeout: float
     # token -> Rolle ("readonly" | "readwrite")
     api_keys: dict[str, str] = field(default_factory=dict)
     sync_admin_url: str = ""
@@ -111,8 +120,11 @@ class ServiceConfig:
             collection=os.environ.get("QDRANT_COLLECTION", "kb").strip(),
             trilium_url=_url("TRILIUM_URL"),
             trilium_token=_require("TRILIUM_TOKEN"),
-            embed_url=_url("EMBED_URL", "http://embeddings.svc-llm.svc.cluster.local:8080"),
-            embed_model=os.environ.get("EMBED_MODEL", "Qwen/Qwen3-Embedding-0.6B").strip(),
+            embed_url=_url("EMBED_URL", "http://litellm.svc-llm.svc.cluster.local:4000"),
+            embed_model=os.environ.get("EMBED_MODEL", "external/openrouter/qwen3-embedding").strip(),
+            embed_api_key=os.environ.get("EMBED_API_KEY", "").strip(),
+            embed_batch_size=int(os.environ.get("EMBED_BATCH_SIZE", "8")),
+            embed_timeout=float(os.environ.get("EMBED_TIMEOUT", "120")),
             api_keys=keys,
             sync_admin_url=_url(
                 "KB_SYNC_ADMIN_URL",
