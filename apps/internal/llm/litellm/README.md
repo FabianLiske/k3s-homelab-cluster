@@ -107,6 +107,12 @@ curl -s https://llm.liske.cc/v1/models \
 
 Requests without a valid key return `401` on every endpoint.
 
+## Stable direct names
+
+Use the [family catalog and migration procedure](../../../../docs/intelligent-llm-routing.md#stable-direct-aliases)
+after activation. Versioned examples below remain compatible. Keep the
+supervisor on agent roles and grant direct choices only to entitled clients.
+
 ## ChatGPT subscription via Codex OAuth
 
 `external/codex/gpt-6.2-sol` uses `chatgpt/gpt-6.2-sol` via `/v1/responses`.

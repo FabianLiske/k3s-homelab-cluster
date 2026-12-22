@@ -16,6 +16,96 @@ returns traffic to Codex automatically. Decisions are per request.
 `external/*` and `local/*` remain direct routes, outside managed routing.
 Virtual keys still enforce native model ACLs.
 
+## Stable direct aliases
+
+Prepared against Flux main e7c8bff. The alias migration changes the catalog
+and pod revision only. Keep the verified gateway digest, v2 policy, order,
+fallback and collector unchanged. The quota hook ignores direct requests.
+OpenRouter price caps live in provider request parameters and are independent
+of both the quota decision and reported usage costs.
+
+| Public family under `external/` | Existing provider pin |
+|---|---|
+| `codex/gpt-sol` | `chatgpt/gpt-6.2-sol` |
+| `codex/gpt-astra` | `chatgpt/gpt-6.2-astra` |
+| `codex/gpt-terra` | `chatgpt/gpt-6.1-terra` |
+| `codex/gpt-luna` | `chatgpt/gpt-6-luna` |
+| `openrouter/deepseek-flash` | `openrouter/deepseek/deepseek-v4.1-flash-1017` |
+| `openrouter/glm` | `openrouter/z-ai/glm-5.3` |
+| `openrouter/glm-flash` | `openrouter/z-ai/glm-5.3-flash` |
+| `openrouter/solar-mini` | `openrouter/upstage/solar-mini-4-5` |
+| `openrouter/jev` | `openrouter/typesafe/jev-1.14` |
+
+Eight aliases target existing groups to keep a single deployment per
+direct route and preserve IDs, concurrency and provider settings. The old
+versioned names remain usable. Legacy `external/supervisor` still targets
+direct Sol and must stay outside supervisor role grants. The stable Jev
+group accepts both the old name and `agent/decision` through the Decision
+API (`/v1/systemone` or `/v1/decisions`). Keep it out of chat smoke tests.
+
+### Release checks
+
+```sh
+git diff --check
+kubectl kustomize apps >/dev/null
+python3 -B -m unittest discover -s tools/llm-routing
+python3 -B -m unittest discover -s containers/litellm-routing -p 'test_*.py'
+ROUTING_TEST_IMAGE=$(awk '/gateway@/{print $2}' apps/internal/llm/litellm/deployment.yaml) containers/litellm-routing/run-native-tests.sh
+```
+
+The local apps render contained 226 resources. Four routing unit tests and
+two catalog/client tests passed. The native suite logged 96 passes with the pinned image,
+a disposable database and mock upstreams. The direct groups and alias
+map come from the manifest. The failure simulations use test role groups.
+
+1. Recheck Flux revision, gateway readiness, catalog and grants before
+   deployment. At baseline the live ConfigMap matched e7c8bff. Two keys
+   explicitly listed versioned Jev and two allowed all proxy models.
+   No dedicated agent-only key was evident. Verify supervisor identity
+   and effective restrictions separately. A configured role default alone
+   cannot enforce that boundary. Stop if privileges or revisions differ
+   from the approved plan.
+2. With explicit deployment approval and a safe restart window, release
+   only the isolated alias changes via Flux. Check revision
+   `stable-direct-aliases-v1`, readiness and the smoke catalog. Check old
+   and stable names with application keys. Preserve existing grants and
+   add only equivalent family grants where needed. Keep the supervisor
+   limited to its agent roles. Obtain separate approval for ACL changes,
+   client writes and any inference or provider cost.
+3. Stop clients and privately back up their files and ACL mappings. Run
+   `python3 tools/llm-routing/migrate_clients.py /private/new-directory`
+   with a new directory outside the repository. Output may contain
+   credentials. Review privately and install config.yaml in ~/.hermes,
+   opencode.jsonc in ~/.config/opencode and model.json in
+   ~/.local/state/opencode, preserving permissions. Recheck the picker,
+   recent choices, favorites, variants and role defaults after restart.
+   Check other profiles, saved sessions and any PVC separately. Retire
+   legacy names only after all consumers and ACLs are verified.
+4. On unexpected denial, provider, cost or readiness failure, quiesce
+   clients and restore client files and grants first. Revert only the
+   alias catalog and revision via approved GitOps to
+   `minimal-quota-routing-v1`. Recheck readiness, old names and ACLs.
+   Preserve auth state, storage, schema, policy and image.
+
+### Separate upgrade candidates
+
+The public OpenRouter endpoint listings on 2026-12-22 support a separate
+review of these pins. No paid inference or pin change was performed.
+
+- [DeepSeek Flash 1214](https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash-1214/endpoints)
+  would use `openrouter/deepseek/deepseek-v4.1-flash-1214`. Relace listed
+  1,048,576 context and 943,718 output tokens with tools, tool choice and
+  reasoning at USD 0.02/0.10 per million input/output tokens. Prices and
+  limits vary by provider. Validate max reasoning effort, streaming and
+  tool calls through the existing chat adapter under the USD 0.40/1.50 caps.
+  The shared anchor also changes the paid coder fallback.
+- [Jev 1.16](https://openrouter.ai/api/v1/models/typesafe/jev-1.16/endpoints)
+  would use `openrouter/typesafe/jev-1.16`. TypeSafe lists 262,144 context
+  and 235,929 maximum completion tokens, unchanged from 1.14. The endpoint
+  quote was USD 0.021/0 per million input/output tokens with a 50% discount.
+  Recheck prices, question limits, response schema and decision quality
+  against representative fixtures before updating the shared Decision route.
+
 ## Order chain and evidence
 
 Each managed group contains a Codex deployment with `litellm_params.order: 1`

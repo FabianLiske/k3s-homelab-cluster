@@ -13,6 +13,10 @@ import uuid
 BASE_URL = "http://127.0.0.1:4000"
 MCP_GROUPS = {"knowledge", "ocireg", "pricecheck", "trilium", "unifi"}
 GATEWAY_MODELS = {
+    "external/codex/gpt-6.2-astra", "external/codex/gpt-6.1-terra", "external/codex/gpt-6-luna",
+    "external/codex/gpt-sol", "external/codex/gpt-terra", "external/codex/gpt-luna", "external/codex/gpt-astra",
+    "external/openrouter/deepseek-flash", "external/openrouter/glm", "external/openrouter/glm-flash",
+    "external/openrouter/solar-mini", "external/openrouter/jev",
     "agent/coder", "agent/decision", "agent/lightweight", "agent/supervisor", "agent/worker",
     "external/codex/gpt-6.2-sol", "external/supervisor", "local/qwen-3-embedding-0.6b",
     "local/qwen-3.8-27b", "external/openrouter/deepseek-v4.1-flash-1017",
@@ -48,11 +52,10 @@ def events(body):
             and (data := line[5:].strip()) not in {"", "[DONE]"}]
 
 
-def gateway_checks(key, *, routed):
+def gateway_checks(key):
     request("/health/liveliness", key)
     models = {item["id"] for item in json.loads(request("/v1/models", key))["data"]}
-    codex_aliases = {"external/codex/gpt-6.2-astra", "external/codex/gpt-6.1-terra", "external/codex/gpt-6-luna"}
-    expected = GATEWAY_MODELS | codex_aliases if routed else GATEWAY_MODELS
+    expected = GATEWAY_MODELS
     require(expected <= models, f"Missing baseline model aliases: {sorted(expected - models)}")
     print(f"Gateway healthy, all {len(expected)} expected model aliases present")
 
@@ -130,7 +133,7 @@ async def routed_checks(key, model=None, provider=None, *, tool=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--routed", action="store_true", help="Require the new model catalog and collector snapshot")
+    parser.add_argument("--routed", action="store_true", help="Also check the collector snapshot")
     parser.add_argument("--model", help="Send one live inference request for this alias")
     parser.add_argument("--provider", choices=["codex", "openrouter"], help="Expected provider for the live request")
     parser.add_argument("--tool", action="store_true", help="Request a streamed function call in the live test")
@@ -139,7 +142,7 @@ def main():
         parser.error("--model requires --routed and --provider, and --tool requires --model")
     key = os.environ["LITELLM_MASTER_KEY"]
     try:
-        gateway_checks(key, routed=args.routed)
+        gateway_checks(key)
         if args.routed:
             asyncio.run(routed_checks(key, args.model, args.provider, tool=args.tool))
     except RuntimeError as error:

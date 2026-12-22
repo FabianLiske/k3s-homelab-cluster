@@ -61,6 +61,58 @@ def invoke(key, route="chat/completions", payload=None, model=ROLE, status=200, 
     return body
 
 
+class AliasProbe(Upstream):
+    def do_POST(self):
+        if self.path != "/paid/alpha/decisions":
+            return super().do_POST()
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        ARRIVALS.append(("decision", data["model"]))
+        self.send({"model": data["model"], "answers": {"ok": {"type": "noul", "noul": 1.0}}})
+
+
+def catalog():
+    return yaml.safe_load(yaml.safe_load(Path("/manifests/configmap.yaml").read_text())["data"]["config.yaml"])
+
+
+def alias_checks():
+    aliases = catalog()["router_settings"]["model_group_alias"]
+    status, result = request("/v1/models", key=MASTER)
+    assert status == 200
+    models = {entry["id"] for entry in json.loads(result)["data"]}
+    assert set(aliases) | set(aliases.values()) <= models
+
+    def issue(names):
+        status, result = request("/key/generate", {"models": sorted(names)}, MASTER)
+        assert status == 200
+        return json.loads(result)["key"]
+
+    supervisor = issue([ROLE])
+    legacy = issue(set(aliases.values()) - {"external/openrouter/jev"})
+    legacy_jev = issue(["external/openrouter/jev-1.14"])
+    stable = issue(set(aliases) - {"external/supervisor", "agent/decision"} | {"external/openrouter/jev"})
+    decision = issue(["agent/decision"])
+    quota(**{"300": {"used_percent": 90, "resets_at": int(time.time()) + 3600}})
+    for name in ("agent/decision", "external/openrouter/jev", "external/openrouter/jev-1.14"):
+        payload = {"state": "ok", "questions": {"ok": {"type": "noul", "instructions": "Is it OK?"}}}
+        key = decision if name == "agent/decision" else stable if name.endswith("/jev") else legacy_jev
+        body = invoke(key, "systemone", payload, name, hits=("decision",))
+        assert ARRIVALS == [("decision", "typesafe/jev-1.14")]
+        assert json.loads(body)["answers"]["ok"]["noul"] == 1
+        invoke(supervisor, "systemone", payload, name, status=403)
+    for public, target in aliases.items():
+        if target == "external/openrouter/jev":
+            continue
+        codex = public.startswith("external/codex/") or public == "external/supervisor"
+        route, data, hits = ("responses", RESPONSES, ("codex",)) if codex else ("chat/completions", CHAT, ("paid",))
+        invoke(legacy, route, data, target, hits=hits)
+        invoke(legacy, route, data, public, hits=hits)
+        if public != "external/supervisor":
+            invoke(stable, route, data, public, hits=hits)
+        invoke(supervisor, route, data, public, status=403)
+        invoke(supervisor, route, data, target, status=403)
+    print("PASS direct aliases, legacy keys, supervisor ACLs and Decision API", flush=True)
+
+
 def fixture(max_fallbacks):
     models = []
     def add(name, provider, order, ident):
@@ -74,7 +126,14 @@ def fixture(max_fallbacks):
     add("external/codex/test", "codex", 1, "direct:codex")
     add("external/openrouter/test", "paid", 2, "direct:openrouter")
     add("local/test", "paid", 1, "direct:local")
-    return {"model_list": models, "router_settings": {"num_retries": 0, "max_fallbacks": max_fallbacks,
+    config = catalog()
+    for entry in config["model_list"]:
+        if entry["model_name"].startswith("external/"):
+            provider = "codex" if entry["model_name"].startswith("external/codex/") else "paid"
+            entry["litellm_params"].update(api_key="fixture-only", api_base=f"http://127.0.0.1:18401/{provider}")
+            models.append(entry)
+    return {"model_list": models, "router_settings": {"model_group_alias": config["router_settings"]["model_group_alias"],
+                                                      "num_retries": 0, "max_fallbacks": max_fallbacks,
                                                       "allowed_fails": 1000, "cooldown_time": 1},
             "general_settings": {"master_key": MASTER, "database_url": "os.environ/DATABASE_URL"},
             "litellm_settings": {"callbacks": ["routing_hook.policy"], "drop_params": True}}
@@ -156,7 +215,7 @@ def checks(key):
 
 
 def main():
-    server = ThreadingHTTPServer(('127.0.0.1', 18401), Upstream)
+    server = ThreadingHTTPServer(('127.0.0.1', 18401), AliasProbe)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory() as work:
         directory = Path(work)
@@ -183,6 +242,7 @@ def main():
                     assert status == 200, (status, body)
                     key = json.loads(body)['key']
                     if max_fallbacks:
+                        alias_checks()
                         checks(key)
                     else:
                         quota()

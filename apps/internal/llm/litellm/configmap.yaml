@@ -28,7 +28,7 @@ data:
         model_info:
           mode: embedding
 
-      - model_name: external/openrouter/jev-1.14
+      - model_name: external/openrouter/jev
         litellm_params:
           # Decision model: call /v1/systemone or /v1/decisions.
           model: openrouter/typesafe/jev-1.14
@@ -201,7 +201,16 @@ data:
       max_fallbacks: 1
       model_group_alias:
         external/supervisor: external/codex/gpt-6.2-sol
-        agent/decision: external/openrouter/jev-1.14
+        external/codex/gpt-sol: external/codex/gpt-6.2-sol
+        external/codex/gpt-astra: external/codex/gpt-6.2-astra
+        external/codex/gpt-terra: external/codex/gpt-6.1-terra
+        external/codex/gpt-luna: external/codex/gpt-6-luna
+        external/openrouter/deepseek-flash: external/openrouter/deepseek-v4.1-flash-1017
+        external/openrouter/glm: external/openrouter/glm-5.3
+        external/openrouter/glm-flash: external/openrouter/glm-5.3-flash
+        external/openrouter/solar-mini: external/openrouter/solar-mini-4-5
+        external/openrouter/jev-1.14: external/openrouter/jev
+        agent/decision: external/openrouter/jev
 
     general_settings:
       master_key: os.environ/LITELLM_MASTER_KEY
