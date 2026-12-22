@@ -5,26 +5,10 @@ metadata:
 data:
   config.yaml: |
     model_list:
-      - model_name: local/qwen-3.8-27b
+      - model_name: external/openrouter/qwen3-embedding
         litellm_params:
-          # Public names identify the local model; upstream IDs stay independent.
-          model: openai/Qwen/Qwen3.8-27B-FP8
-          api_base: http://vllm.svc-llm.svc.cluster.local:8000/v1
-          api_key: not-needed
-          use_chat_completions_api: true
-          presence_penalty: 0.5
-        model_info:
-          supports_vision: true
-          # TODO: reference pricing carried over from Qwen3.6-27B (checked 2026-09-04).
-          # No confirmed SiliconFlow listing for Qwen3.8-27B yet; re-check and update.
-          input_cost_per_token: 0.00000030
-          output_cost_per_token: 0.00000320
-
-      - model_name: local/qwen-3-embedding-0.6b
-        litellm_params:
-          model: openai/local-embedding
-          api_base: http://embeddings.svc-llm.svc.cluster.local:8080/v1
-          api_key: not-needed
+          model: openrouter/qwen/qwen3-embedding-8b
+          api_key: os.environ/OPENROUTER_API_KEY
         model_info:
           mode: embedding
 
