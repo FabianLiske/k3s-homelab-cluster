@@ -12,7 +12,7 @@ spec:
     metadata:
       labels: { app: prometheus }
       annotations:
-        monitoring.rohrbom.be/config-revision: codex-quota-collector-v1
+        monitoring.rohrbom.be/config-revision: retire-local-inference-v1
     spec:
       serviceAccountName: prometheus
       securityContext:

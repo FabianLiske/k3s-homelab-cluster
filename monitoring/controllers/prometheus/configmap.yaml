@@ -122,23 +122,6 @@ data:
           - source_labels: [__name__]
             regex: '^(go_.*|process_.*|promhttp_.*)$'
             action: drop
-      # === LLM: vLLM Inference Metrics ===
-      - job_name: vllm
-        static_configs:
-          - targets: ['vllm.svc-llm.svc:8000']
-        metrics_path: /metrics
-        metric_relabel_configs:
-          - source_labels: [__name__]
-            regex: '^(go_.*|process_.*|promhttp_.*|python_.*|vllm:estimated_flops_.*_created|vllm:estimated_read_bytes_.*_created|vllm:estimated_write_bytes_.*_created|vllm:prefix_cache_queries_created)$'
-            action: drop
-      # === LLM: Text Embeddings Inference Metrics ===
-      - job_name: embeddings
-        static_configs:
-          - targets: ['embeddings.svc-llm.svc:9000']
-        metric_relabel_configs:
-          - source_labels: [__name__]
-            regex: '^(go_.*|process_.*|promhttp_.*)$'
-            action: drop
       # === LLM: LiteLLM Proxy Metrics ===
       - job_name: litellm
         static_configs:
@@ -161,13 +144,3 @@ data:
           - source_labels: [__name__]
             regex: '^codex_quota_.*$'
             action: keep
-      # === GPU: Intel XPU SMI Exporter (DNS-SD) ===
-      - job_name: xpu-smi
-        dns_sd_configs:
-          - names: ['xpu-smi-exporter.ops-monitoring.svc']
-            type: A
-            port: 8080
-        metric_relabel_configs:
-          - source_labels: [__name__]
-            regex: '^(go_.*|process_.*|promhttp_.*)$'
-            action: drop

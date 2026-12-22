@@ -14,7 +14,6 @@ resources:
   - ./telegraf/
   - ./unpoller/
   - ./grafana/
-  - ./xpu-smi-exporter/
 
 # Monitoring services that have been verified on arm64 should prefer the
 # small workers, while retaining wk-4 as a capacity fallback.

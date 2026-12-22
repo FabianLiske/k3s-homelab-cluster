@@ -7,9 +7,6 @@ labels:
       gitops: flux
 resources:
   - namespace.yaml
-  - storage/
-  - vllm/
-  - embeddings/
   - litellm/
   - open-webui/
   - unifi-mcp/

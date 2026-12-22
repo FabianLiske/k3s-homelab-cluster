@@ -25,7 +25,7 @@ Checkliste aller Doku-Dateien in diesem Repo (Stand: 2026-12-02).
 - [x] [`docs/pi-oled.md`](docs/pi-oled.md) – Pi OLED DaemonSet (SSD1306-OLED, `ops-monitoring`) – geprüft, akkurat (2026-12-02)
 - [ ] [`docs/dashboards.md`](docs/dashboards.md) + [`docs/pi-oled.md`](docs/pi-oled.md) – bleiben im Repo, bis der Monitoring-Abschnitt in Trilium gebaut ist
 - [x] ~~`docs/vaultwarden-copy.md`~~ – One-off-Migration Docker Volume → Cluster; abgeschlossen, gelöscht (2026-12-02)
-- [x] ~~`docs/vllm-power-bench.md`~~ – optimales GPU-Powerlimit gefunden; Doku + Tooling (`tools/vllm_power_bench.py`, Tests, Gitignore-Einträge) gelöscht (2026-12-02)
+- [x] ~~`docs/vllm-power-bench.md`~~ – Doku gelöscht; Benchmark-Tool und Test unter `archive/llm-inference/tools/` archiviert (2026-12-22)
 
 ## docs/archive/ – Archivierte Medien-Doku
 
@@ -39,8 +39,8 @@ Checkliste aller Doku-Dateien in diesem Repo (Stand: 2026-12-02).
 - [x] [`apps/internal/home-assistant/README.md`](apps/internal/home-assistant/README.md) – Home Assistant (Container) – geprüft gegen Live-Cluster, Domain auf `ha.liske.cc` korrigiert (2026-12-03)
 - [x] [`apps/internal/llm/litellm/README.md`](apps/internal/llm/litellm/README.md) – geprüft gegen Live-Config (2026-12-03): Modell-Tabelle aktualisiert (GLM-5.3/Flash, Solar-Mini, Router-Aliase), Versionsnennungen entfernt, Jev-Abschnitt → generischer OpenRouter-Abschnitt inkl. Eigenheiten, MCP-Sektion generisch (5 Server, Momentaufnahme), config-revision-Annotation auf `llm.liske.cc` umgestellt, DeepSeek-Kapitel entfernt; Codex-OAuth unverändert (kürzlich eingerichtet)
 - [x] [`apps/internal/llm/open-webui/README.md`](apps/internal/llm/open-webui/README.md) – geprüft, eine kleine Anpassung durch den User (2026-12-03)
-- [x] [`apps/internal/llm/tests/README.md`](apps/internal/llm/tests/README.md) – verifiziert gegen Live-Cluster (wk-5 GPU allocatable=2, llm-storage-PVC, Job-Manifest) – keine Änderung nötig (2026-12-03)
-- [x] [`apps/internal/llm/vllm/README.md`](apps/internal/llm/vllm/README.md) – geprüft, `local-chat`-Alias aus Doku entfernt (wird nicht mehr genutzt; LiteLLM routet über die echte Modell-ID) (2026-12-03)
+- [x] [`archive/llm-inference/tests/README.md`](archive/llm-inference/tests/README.md) – GPU-Smoke-Test archiviert (2026-12-22)
+- [x] [`archive/llm-inference/vllm/README.md`](archive/llm-inference/vllm/README.md) – lokale Inference archiviert (2026-12-22)
 - [ ] [`apps/internal/rag/README.md`](apps/internal/rag/README.md) – RAG-Infrastruktur (svc-rag) *(vorerst übersprungen)*
 - [x] [`apps/public/share.rohrbom.be/README.md`](apps/public/share.rohrbom.be/README.md) – verifiziert (Ingress-Host, 100Gi PVC + daily backup, 20GiB-Upload-Limit via MAXIMAL_UPLOAD_SIZE, Live-Curl 200) – keine Änderung nötig (2026-12-03)
 

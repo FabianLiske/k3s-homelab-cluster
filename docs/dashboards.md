@@ -8,7 +8,7 @@ Die Grafana-Dashboards liegen als JSON unter `monitoring/controllers/grafana/das
 |---|---|---|
 | **Kubernetes** | `cluster-kubernetes` | Node-Status & Conditions, Workload-Health (Pods, Deployments, DaemonSets), Longhorn (Volumes, Backups, PVCs), Control Plane (API Server, etcd) |
 | **Hardware** | `cluster-hardware` | CPU/Load, RAM, Disks (Throughput/IOPS/Busy), Netzwerk (Traffic, Fehler), Temperaturen & Lüfter (hwmon), TrueNAS-Host via IPMI/InfluxDB, PSI & OOM-Kills |
-| **LLM** | `llm-homelab` | vLLM (TTFT, Tokens/s, Latenzen, Queue, KV-/Prefix-Cache, Preemptions), LiteLLM (Tokens, Requests, Spend, Nutzer, Gateway-Overhead), GPU via xpu-smi |
+| **LLM** | `llm-homelab` | LiteLLM (Tokens, Requests, Spend, Nutzer, Gateway-Overhead), Codex-Kontingent und Routing |
 
 ## UniFi-Dashboards (Ordner `unpoller/`, Community-Imports)
 
