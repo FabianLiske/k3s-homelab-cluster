@@ -20,8 +20,8 @@ class AliasTests(unittest.TestCase):
         direct = {m["model_name"]: m["litellm_params"] for m in models if m["model_name"].startswith("external/")}
         self.assertEqual(set(direct), set(clients.RENAMES.values()))
         self.assertEqual(sum(m["model_name"] in direct for m in models), 9)
-        self.assertEqual(aliases, {"agent/decision": "external/openrouter/jev",
-                                   "external/supervisor": "external/codex/gpt-sol"})
+        self.assertEqual(aliases, {"agent/decision": "external/openrouter/jev"})
+        self.assertNotIn("external/supervisor", direct)
         self.assertTrue(set(clients.RENAMES).isdisjoint(direct.keys() | aliases.keys()))
         self.assertEqual(direct["external/codex/gpt-sol"]["model"], "chatgpt/gpt-6.2-sol")
         self.assertEqual(direct["external/openrouter/jev"]["model"], "openrouter/typesafe/jev-1.14")
@@ -64,4 +64,5 @@ class AliasTests(unittest.TestCase):
         self.assertEqual(state["variant"], {"litellm/" + new: "high"})
         self.assertEqual(clients.migrate(updated, state)[0], updated)
         hermes = f"custom_providers:\n- models:\n    agent/supervisor: {{}}\n    {old}: {{}}\n"
-        self.assertEqual(clients.migrate_hermes(hermes), hermes.replace(old, new))
+        with_shortcut = hermes + "    external/supervisor: {}\n"
+        self.assertEqual(clients.migrate_hermes(with_shortcut), hermes.replace(old, new))

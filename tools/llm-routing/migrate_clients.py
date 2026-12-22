@@ -72,6 +72,11 @@ def migrate_hermes(text):
         models = provider.get("models", {})
         if "agent/supervisor" not in models:
             continue
+        if "external/supervisor" in models and ("external/codex/gpt-sol" in models or "external/codex/gpt-6.2-sol" in models):
+            if models["external/supervisor"] != {}:
+                raise ValueError("Review custom settings on the retired Supervisor shortcut")
+            del models["external/supervisor"]
+            text = re.sub(r"(?m)^[ \t]+external/supervisor:[ \t]*\{\}[ \t]*\n", "", text)
         for old, new in RENAMES.items():
             if old in models:
                 if new in models:

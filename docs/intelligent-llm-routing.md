@@ -40,9 +40,13 @@ Each family is a single LiteLLM model_name. Only litellm_params.model
 contains the provider version. Direct deployment IDs follow the stable
 names, so dashboards grouping by deployment ID will see a one-time split.
 Role IDs and shared YAML anchors stay unchanged. Versioned public names
-disappear at cutover. The existing external/supervisor shortcut targets
-direct Sol. Use agent/decision or external/openrouter/jev through the
+disappear at cutover. The only supervisor entry is `agent/supervisor`.
+Use `external/codex/gpt-sol` for direct Sol access. Use agent/decision or external/openrouter/jev through the
 Decision API (/v1/systemone or /v1/decisions).
+
+Revision v2 removes the redundant supervisor shortcut. To roll back just
+that removal restore the v1 alias map and `stable-direct-aliases-v1`
+revision together, keeping all stable direct names.
 
 ### Release checks
 
@@ -71,7 +75,7 @@ map come from the manifest. The failure simulations use test role groups.
    outside the repository. Output may contain credentials. Review privately.
    Include other profiles, saved sessions and any PVC in the inventory.
 3. With deployment approval, release the isolated catalog and revision via
-   Flux. Verify stable-direct-aliases-v1, readiness, stable model visibility
+   Flux. Verify stable-direct-aliases-v2, readiness, stable model visibility
    and absence of old names. Install staged config.yaml in ~/.hermes,
    opencode.jsonc in ~/.config/opencode and model.json in
    ~/.local/state/opencode, preserving permissions. Recheck the picker,

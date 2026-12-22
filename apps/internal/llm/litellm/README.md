@@ -121,9 +121,8 @@ registry. Confirm entitlement and quota with the intended Plus
 account after authorization. [OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection)
 
 Create an AI API virtual key per application in the Admin UI and select
-its allowed models explicitly. Grant `external/codex/gpt-sol` to allow
-both that name and `external/supervisor`. They share the same deployment,
-auth file and parallel request limit. Grant
+its allowed models explicitly. Grant `external/codex/gpt-sol` for direct
+Sol access. The quota-managed supervisor role is `agent/supervisor`. Grant
 `external/openrouter/deepseek-flash` separately. Empty model lists
 and `all-proxy-models` allow new proxy models by default.
 
@@ -208,7 +207,7 @@ codex_responses() {
 }
 
 codex_responses <<'JSON' | jq -e '.output[] | select(.type == "message") | .content[] | select(.type == "output_text") | .text'
-{"model":"external/supervisor","input":[{"role":"user","content":"Reply with OK."}],"reasoning":{"effort":"medium"}}
+{"model":"external/codex/gpt-sol","input":[{"role":"user","content":"Reply with OK."}],"reasoning":{"effort":"medium"}}
 JSON
 
 codex_responses <<'JSON' | grep -E '^event: response\.(output_text\.delta|completed)$'

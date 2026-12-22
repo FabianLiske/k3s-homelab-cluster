@@ -200,7 +200,6 @@ data:
       num_retries: 0
       max_fallbacks: 1
       model_group_alias:
-        external/supervisor: external/codex/gpt-sol
         agent/decision: external/openrouter/jev
 
     general_settings:

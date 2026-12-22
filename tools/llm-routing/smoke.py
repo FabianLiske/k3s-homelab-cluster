@@ -17,7 +17,7 @@ GATEWAY_MODELS = {
     "external/openrouter/deepseek-flash", "external/openrouter/glm", "external/openrouter/glm-flash",
     "external/openrouter/solar-mini", "external/openrouter/jev",
     "agent/coder", "agent/decision", "agent/lightweight", "agent/supervisor", "agent/worker",
-    "external/supervisor", "local/qwen-3-embedding-0.6b", "local/qwen-3.8-27b",
+    "local/qwen-3-embedding-0.6b", "local/qwen-3.8-27b",
 }
 
 
@@ -51,7 +51,7 @@ def events(body):
 def gateway_checks(key):
     request("/health/liveliness", key)
     models = {item["id"] for item in json.loads(request("/v1/models", key))["data"]}
-    unexpected = {name for name in models - GATEWAY_MODELS if name.startswith(("external/codex/", "external/openrouter/"))}
+    unexpected = {name for name in models - GATEWAY_MODELS if name.startswith("external/")}
     require(not unexpected, f"Unexpected direct models: {sorted(unexpected)}")
     expected = GATEWAY_MODELS
     require(expected <= models, f"Missing baseline model aliases: {sorted(expected - models)}")

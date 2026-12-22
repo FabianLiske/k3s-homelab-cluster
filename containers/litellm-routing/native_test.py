@@ -83,6 +83,7 @@ def alias_checks():
     models = {entry["id"] for entry in json.loads(result)["data"]}
     assert set(aliases) | direct <= models
     retired = {
+        "external/supervisor",
         "external/codex/gpt-6-luna",
         "external/codex/gpt-6.1-terra",
         "external/codex/gpt-6.2-astra",
@@ -96,7 +97,7 @@ def alias_checks():
     assert models.isdisjoint(retired)
     for name in retired:
         ARRIVALS.clear()
-        route, data = ("responses", RESPONSES) if "/codex/" in name else ("chat/completions", CHAT)
+        route, data = ("responses", RESPONSES) if "/codex/" in name or name == "external/supervisor" else ("chat/completions", CHAT)
         if "/jev-" in name:
             route = "systemone"
             data = {"state": "ok", "questions": {"ok": {"type": "noul", "instructions": "Is it OK?"}}}
@@ -119,8 +120,8 @@ def alias_checks():
         assert ARRIVALS == [("decision", "typesafe/jev-1.14")]
         assert json.loads(body)["answers"]["ok"]["noul"] == 1
         invoke(supervisor, "systemone", payload, name, status=403)
-    for public in sorted((direct - {"external/openrouter/jev"}) | {"external/supervisor"}):
-        codex = public.startswith("external/codex/") or public == "external/supervisor"
+    for public in sorted(direct - {"external/openrouter/jev"}):
+        codex = public.startswith("external/codex/")
         route, data, hits = ("responses", RESPONSES, ("codex",)) if codex else ("chat/completions", CHAT, ("paid",))
         invoke(stable, route, data, public, hits=hits)
         invoke(supervisor, route, data, public, status=403)
