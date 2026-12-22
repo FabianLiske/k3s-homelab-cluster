@@ -10,5 +10,6 @@ resources:
   - qdrant/
   - docling-serve/
   - knowledge-pipeline-secret.yaml
+  - litellm-embed-secret.yaml
   - kb-sync/
   - knowledge-service/
