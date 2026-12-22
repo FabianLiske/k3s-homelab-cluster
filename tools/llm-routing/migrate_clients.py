@@ -6,11 +6,17 @@ import re
 
 import yaml
 
-CATALOG = Path(__file__).resolve().parents[2] / "apps/internal/llm/litellm/configmap.yaml"
-ALIASES = yaml.safe_load(yaml.safe_load(CATALOG.read_text())["data"]["config.yaml"])["router_settings"]["model_group_alias"]
-RENAMES = {target: alias for alias, target in ALIASES.items()
-           if alias.startswith(("external/codex/", "external/openrouter/")) and target != "external/openrouter/jev"}
-RENAMES["external/openrouter/jev-1.14"] = "external/openrouter/jev"
+RENAMES = {
+    "external/codex/gpt-6.2-sol": "external/codex/gpt-sol",
+    "external/codex/gpt-6.2-astra": "external/codex/gpt-astra",
+    "external/codex/gpt-6.1-terra": "external/codex/gpt-terra",
+    "external/codex/gpt-6-luna": "external/codex/gpt-luna",
+    "external/openrouter/deepseek-v4.1-flash-1017": "external/openrouter/deepseek-flash",
+    "external/openrouter/glm-5.3": "external/openrouter/glm",
+    "external/openrouter/glm-5.3-flash": "external/openrouter/glm-flash",
+    "external/openrouter/solar-mini-4-5": "external/openrouter/solar-mini",
+    "external/openrouter/jev-1.14": "external/openrouter/jev",
+}
 LABELS = {
     "gpt-sol": "GPT Sol", "gpt-terra": "GPT Terra", "gpt-luna": "GPT Luna", "gpt-astra": "GPT Astra",
     "deepseek-flash": "DeepSeek Flash", "glm": "GLM", "glm-flash": "GLM Flash", "solar-mini": "Solar Mini",

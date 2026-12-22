@@ -110,21 +110,21 @@ Requests without a valid key return `401` on every endpoint.
 ## Stable direct names
 
 Use the [family catalog and migration procedure](../../../../docs/intelligent-llm-routing.md#stable-direct-aliases)
-after activation. Versioned examples below remain compatible. Keep the
+after activation. Versioned public names retire at cutover. Keep the
 supervisor on agent roles and grant direct choices only to entitled clients.
 
 ## ChatGPT subscription via Codex OAuth
 
-`external/codex/gpt-6.2-sol` uses `chatgpt/gpt-6.2-sol` via `/v1/responses`.
+`external/codex/gpt-sol` uses `chatgpt/gpt-6.2-sol` via `/v1/responses`.
 GPT-6.2 Sol is listed for Codex by OpenAI and is in the LiteLLM model
 registry. Confirm entitlement and quota with the intended Plus
 account after authorization. [OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection)
 
 Create an AI API virtual key per application in the Admin UI and select
-its allowed models explicitly. Grant `external/codex/gpt-6.2-sol` to allow
+its allowed models explicitly. Grant `external/codex/gpt-sol` to allow
 both that name and `external/supervisor`. They share the same deployment,
 auth file and parallel request limit. Grant
-`external/openrouter/deepseek-v4.1-flash-1017` separately. Empty model lists
+`external/openrouter/deepseek-flash` separately. Empty model lists
 and `all-proxy-models` allow new proxy models by default.
 
 Use `GET /v1/models` to check the application key's catalog before running
@@ -212,11 +212,11 @@ codex_responses <<'JSON' | jq -e '.output[] | select(.type == "message") | .cont
 JSON
 
 codex_responses <<'JSON' | grep -E '^event: response\.(output_text\.delta|completed)$'
-{"model":"external/codex/gpt-6.2-sol","input":[{"role":"user","content":"Count from one to five."}],"stream":true}
+{"model":"external/codex/gpt-sol","input":[{"role":"user","content":"Count from one to five."}],"stream":true}
 JSON
 
 codex_responses <<'JSON' | jq -e '.output[] | select(.type == "function_call" and .name == "lookup_status") | {name,call_id,arguments}'
-{"model":"external/codex/gpt-6.2-sol","input":[{"role":"user","content":"Call lookup_status with service gateway."}],"tools":[{"type":"function","name":"lookup_status","description":"Look up a service status","parameters":{"type":"object","properties":{"service":{"type":"string"}},"required":["service"],"additionalProperties":false},"strict":true}],"tool_choice":{"type":"function","name":"lookup_status"}}
+{"model":"external/codex/gpt-sol","input":[{"role":"user","content":"Call lookup_status with service gateway."}],"tools":[{"type":"function","name":"lookup_status","description":"Look up a service status","parameters":{"type":"object","properties":{"service":{"type":"string"}},"required":["service"],"additionalProperties":false},"strict":true}],"tool_choice":{"type":"function","name":"lookup_status"}}
 JSON
 ```
 

@@ -36,12 +36,13 @@ of both the quota decision and reported usage costs.
 | `openrouter/solar-mini` | `openrouter/upstage/solar-mini-4-5` |
 | `openrouter/jev` | `openrouter/typesafe/jev-1.14` |
 
-Eight aliases target existing groups to keep a single deployment per
-direct route and preserve IDs, concurrency and provider settings. The old
-versioned names remain usable. Legacy `external/supervisor` still targets
-direct Sol and must stay outside supervisor role grants. The stable Jev
-group accepts both the old name and `agent/decision` through the Decision
-API (`/v1/systemone` or `/v1/decisions`). Keep it out of chat smoke tests.
+Each family is a single LiteLLM model_name. Only litellm_params.model
+contains the provider version. Direct deployment IDs follow the stable
+names, so dashboards grouping by deployment ID will see a one-time split.
+Role IDs and shared YAML anchors stay unchanged. Versioned public names
+disappear at cutover. The existing external/supervisor shortcut targets
+direct Sol. Use agent/decision or external/openrouter/jev through the
+Decision API (/v1/systemone or /v1/decisions).
 
 ### Release checks
 
@@ -54,33 +55,28 @@ ROUTING_TEST_IMAGE=$(awk '/gateway@/{print $2}' apps/internal/llm/litellm/deploy
 ```
 
 The local apps render contained 226 resources. Four routing unit tests and
-two catalog/client tests passed. The native suite logged 96 passes with the pinned image,
+two catalog/client tests passed. The native suite uses the pinned image,
 a disposable database and mock upstreams. The direct groups and alias
 map come from the manifest. The failure simulations use test role groups.
 
-1. Recheck Flux revision, gateway readiness, catalog and grants before
-   deployment. At baseline the live ConfigMap matched e7c8bff. Two keys
-   explicitly listed versioned Jev and two allowed all proxy models.
-   No dedicated agent-only key was evident. Verify supervisor identity
-   and effective restrictions separately. A configured role default alone
-   cannot enforce that boundary. Stop if privileges or revisions differ
-   from the approved plan.
-2. With explicit deployment approval and a safe restart window, release
-   only the isolated alias changes via Flux. Check revision
-   `stable-direct-aliases-v1`, readiness and the smoke catalog. Check old
-   and stable names with application keys. Preserve existing grants and
-   add only equivalent family grants where needed. Keep the supervisor
-   limited to its agent roles. Obtain separate approval for ACL changes,
-   client writes and any inference or provider cost.
-3. Stop clients and privately back up their files and ACL mappings. Run
+1. Recheck Flux revision, readiness, catalog and grants. At baseline the
+   live ConfigMap matched e7c8bff. The relevant all-proxy-models keys
+   already cover the new names. They do not enforce role-only access.
+   Two other keys explicitly listed versioned Jev. Identify their consumers
+   and migrate any active grants and requests to external/openrouter/jev
+   during cutover. Obtain approval for ACL and client writes separately.
+2. Arrange an approved restart window. Quiesce clients, privately back up
+   client files and grants, then run
    `python3 tools/llm-routing/migrate_clients.py /private/new-directory`
-   with a new directory outside the repository. Output may contain
-   credentials. Review privately and install config.yaml in ~/.hermes,
+   outside the repository. Output may contain credentials. Review privately.
+   Include other profiles, saved sessions and any PVC in the inventory.
+3. With deployment approval, release the isolated catalog and revision via
+   Flux. Verify stable-direct-aliases-v1, readiness, stable model visibility
+   and absence of old names. Install staged config.yaml in ~/.hermes,
    opencode.jsonc in ~/.config/opencode and model.json in
    ~/.local/state/opencode, preserving permissions. Recheck the picker,
-   recent choices, favorites, variants and role defaults after restart.
-   Check other profiles, saved sessions and any PVC separately. Retire
-   legacy names only after all consumers and ACLs are verified.
+   recent choices, favorites, variants and role defaults before resuming.
+   Obtain separate approval for inference and provider costs.
 4. On unexpected denial, provider, cost or readiness failure, quiesce
    clients and restore client files and grants first. Revert only the
    alias catalog and revision via approved GitOps to

@@ -75,11 +75,33 @@ def catalog():
 
 
 def alias_checks():
+    direct = {entry["model_name"] for entry in catalog()["model_list"]
+              if entry["model_name"].startswith("external/")}
     aliases = catalog()["router_settings"]["model_group_alias"]
     status, result = request("/v1/models", key=MASTER)
     assert status == 200
     models = {entry["id"] for entry in json.loads(result)["data"]}
-    assert set(aliases) | set(aliases.values()) <= models
+    assert set(aliases) | direct <= models
+    retired = {
+        "external/codex/gpt-6-luna",
+        "external/codex/gpt-6.1-terra",
+        "external/codex/gpt-6.2-astra",
+        "external/codex/gpt-6.2-sol",
+        "external/openrouter/deepseek-v4.1-flash-1017",
+        "external/openrouter/glm-5.3",
+        "external/openrouter/glm-5.3-flash",
+        "external/openrouter/jev-1.14",
+        "external/openrouter/solar-mini-4-5",
+    }
+    assert models.isdisjoint(retired)
+    for name in retired:
+        ARRIVALS.clear()
+        route, data = ("responses", RESPONSES) if "/codex/" in name else ("chat/completions", CHAT)
+        if "/jev-" in name:
+            route = "systemone"
+            data = {"state": "ok", "questions": {"ok": {"type": "noul", "instructions": "Is it OK?"}}}
+        status, _ = request("/v1/" + route, {"model": name, **data}, MASTER)
+        assert 400 <= status < 500 and not ARRIVALS, (name, status)
 
     def issue(names):
         status, result = request("/key/generate", {"models": sorted(names)}, MASTER)
@@ -87,30 +109,22 @@ def alias_checks():
         return json.loads(result)["key"]
 
     supervisor = issue([ROLE])
-    legacy = issue(set(aliases.values()) - {"external/openrouter/jev"})
-    legacy_jev = issue(["external/openrouter/jev-1.14"])
-    stable = issue(set(aliases) - {"external/supervisor", "agent/decision"} | {"external/openrouter/jev"})
+    stable = issue(["all-proxy-models"])
     decision = issue(["agent/decision"])
     quota(**{"300": {"used_percent": 90, "resets_at": int(time.time()) + 3600}})
-    for name in ("agent/decision", "external/openrouter/jev", "external/openrouter/jev-1.14"):
+    for name in ("agent/decision", "external/openrouter/jev"):
         payload = {"state": "ok", "questions": {"ok": {"type": "noul", "instructions": "Is it OK?"}}}
-        key = decision if name == "agent/decision" else stable if name.endswith("/jev") else legacy_jev
+        key = decision if name == "agent/decision" else stable
         body = invoke(key, "systemone", payload, name, hits=("decision",))
         assert ARRIVALS == [("decision", "typesafe/jev-1.14")]
         assert json.loads(body)["answers"]["ok"]["noul"] == 1
         invoke(supervisor, "systemone", payload, name, status=403)
-    for public, target in aliases.items():
-        if target == "external/openrouter/jev":
-            continue
+    for public in sorted((direct - {"external/openrouter/jev"}) | {"external/supervisor"}):
         codex = public.startswith("external/codex/") or public == "external/supervisor"
         route, data, hits = ("responses", RESPONSES, ("codex",)) if codex else ("chat/completions", CHAT, ("paid",))
-        invoke(legacy, route, data, target, hits=hits)
-        invoke(legacy, route, data, public, hits=hits)
-        if public != "external/supervisor":
-            invoke(stable, route, data, public, hits=hits)
+        invoke(stable, route, data, public, hits=hits)
         invoke(supervisor, route, data, public, status=403)
-        invoke(supervisor, route, data, target, status=403)
-    print("PASS direct aliases, legacy keys, supervisor ACLs and Decision API", flush=True)
+    print("PASS stable direct models, retired names, supervisor ACLs and Decision API", flush=True)
 
 
 def fixture(max_fallbacks):

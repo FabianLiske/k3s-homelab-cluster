@@ -18,12 +18,12 @@ class AliasTests(unittest.TestCase):
         aliases = config["router_settings"]["model_group_alias"]
         models = config["model_list"]
         direct = {m["model_name"]: m["litellm_params"] for m in models if m["model_name"].startswith("external/")}
-        self.assertEqual(len(direct), 9)
-        self.assertEqual(len(clients.RENAMES), 9)
-        self.assertEqual(aliases["agent/decision"], "external/openrouter/jev")
-        self.assertEqual(aliases["external/openrouter/jev-1.14"], "external/openrouter/jev")
-        self.assertEqual(aliases["external/supervisor"], aliases["external/codex/gpt-sol"])
-        self.assertTrue(set(aliases.values()) <= direct.keys())
+        self.assertEqual(set(direct), set(clients.RENAMES.values()))
+        self.assertEqual(sum(m["model_name"] in direct for m in models), 9)
+        self.assertEqual(aliases, {"agent/decision": "external/openrouter/jev",
+                                   "external/supervisor": "external/codex/gpt-sol"})
+        self.assertTrue(set(clients.RENAMES).isdisjoint(direct.keys() | aliases.keys()))
+        self.assertEqual(direct["external/codex/gpt-sol"]["model"], "chatgpt/gpt-6.2-sol")
         self.assertEqual(direct["external/openrouter/jev"]["model"], "openrouter/typesafe/jev-1.14")
         roles = {"agent/supervisor": ("codex/gpt-sol", "openrouter/glm"),
                  "agent/coder": ("codex/gpt-terra", "openrouter/deepseek-flash"),
@@ -33,7 +33,7 @@ class AliasTests(unittest.TestCase):
             deployments = [m for m in models if m["model_name"] == name]
             self.assertEqual(len(deployments), 2)
             for order, (entry, family) in enumerate(zip(deployments, pair), 1):
-                expected = dict(direct[aliases["external/" + family]], order=order)
+                expected = dict(direct["external/" + family], order=order)
                 if name == "agent/supervisor" and order == 1:
                     expected["max_parallel_requests"] = 8
                 self.assertEqual(entry["litellm_params"], expected)
@@ -44,6 +44,10 @@ class AliasTests(unittest.TestCase):
             return json.dumps({"id": 1, "result": {"tools": [{"name": group + "-test"} for group in smoke.MCP_GROUPS]}})
         with patch.object(smoke, "request", response):
             smoke.gateway_checks("fixture")
+            catalog.add("external/codex/gpt-6.2-sol")
+            with self.assertRaises(RuntimeError):
+                smoke.gateway_checks("fixture")
+            catalog.remove("external/codex/gpt-6.2-sol")
             catalog.remove("external/codex/gpt-sol")
             with self.assertRaises(RuntimeError):
                 smoke.gateway_checks("fixture")

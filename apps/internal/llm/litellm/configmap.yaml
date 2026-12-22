@@ -35,7 +35,7 @@ data:
           api_key: os.environ/OPENROUTER_API_KEY
 
       # Direct model aliases. The agent groups below reuse these provider settings.
-      - model_name: external/codex/gpt-6.2-sol
+      - model_name: external/codex/gpt-sol
         litellm_params: &codex_sol
           model: chatgpt/gpt-6.2-sol
           use_chat_completions_api: false
@@ -43,40 +43,40 @@ data:
           num_retries: 0
           timeout: &routing_timeout 600
         model_info:
-          id: routing:codex:external/codex/gpt-6.2-sol
+          id: routing:codex:external/codex/gpt-sol
           mode: responses
 
-      - model_name: external/codex/gpt-6.1-terra
+      - model_name: external/codex/gpt-terra
         litellm_params: &codex_terra
           model: chatgpt/gpt-6.1-terra
           use_chat_completions_api: false
           num_retries: 0
           timeout: *routing_timeout
         model_info:
-          id: routing:codex:external/codex/gpt-6.1-terra
+          id: routing:codex:external/codex/gpt-terra
           mode: responses
 
-      - model_name: external/codex/gpt-6-luna
+      - model_name: external/codex/gpt-luna
         litellm_params: &codex_luna
           model: chatgpt/gpt-6-luna
           use_chat_completions_api: false
           num_retries: 0
           timeout: *routing_timeout
         model_info:
-          id: routing:codex:external/codex/gpt-6-luna
+          id: routing:codex:external/codex/gpt-luna
           mode: responses
 
-      - model_name: external/codex/gpt-6.2-astra
+      - model_name: external/codex/gpt-astra
         litellm_params:
           model: chatgpt/gpt-6.2-astra
           use_chat_completions_api: false
           num_retries: 0
           timeout: *routing_timeout
         model_info:
-          id: routing:codex:external/codex/gpt-6.2-astra
+          id: routing:codex:external/codex/gpt-astra
           mode: responses
 
-      - model_name: external/openrouter/deepseek-v4.1-flash-1017
+      - model_name: external/openrouter/deepseek-flash
         litellm_params: &openrouter_deepseek
           model: openrouter/deepseek/deepseek-v4.1-flash-1017
           api_key: os.environ/OPENROUTER_API_KEY
@@ -94,10 +94,10 @@ data:
                 prompt: 0.4
                 completion: 1.5
         model_info:
-          id: routing:openrouter:external/openrouter/deepseek-v4.1-flash-1017
+          id: routing:openrouter:external/openrouter/deepseek-flash
           mode: chat
 
-      - model_name: external/openrouter/glm-5.3
+      - model_name: external/openrouter/glm
         litellm_params: &openrouter_glm
           model: openrouter/z-ai/glm-5.3
           api_key: os.environ/OPENROUTER_API_KEY
@@ -112,10 +112,10 @@ data:
                 prompt: 0.6
                 completion: 3.1
         model_info:
-          id: routing:openrouter:external/openrouter/glm-5.3
+          id: routing:openrouter:external/openrouter/glm
           mode: chat
 
-      - model_name: external/openrouter/glm-5.3-flash
+      - model_name: external/openrouter/glm-flash
         litellm_params: &openrouter_glm_flash
           model: openrouter/z-ai/glm-5.3-flash
           api_key: os.environ/OPENROUTER_API_KEY
@@ -130,10 +130,10 @@ data:
                 prompt: 0.3
                 completion: 1.0
         model_info:
-          id: routing:openrouter:external/openrouter/glm-5.3-flash
+          id: routing:openrouter:external/openrouter/glm-flash
           mode: chat
 
-      - model_name: external/openrouter/solar-mini-4-5
+      - model_name: external/openrouter/solar-mini
         litellm_params: &openrouter_solar
           model: openrouter/upstage/solar-mini-4-5
           api_key: os.environ/OPENROUTER_API_KEY
@@ -148,7 +148,7 @@ data:
                 prompt: 0.05
                 completion: 0.15
         model_info:
-          id: routing:openrouter:external/openrouter/solar-mini-4-5
+          id: routing:openrouter:external/openrouter/solar-mini
           mode: chat
 
       # Two deployments per agent group: order 1 Codex, order 2 OpenRouter. The hook filters Codex when quota is ineligible.
@@ -200,16 +200,7 @@ data:
       num_retries: 0
       max_fallbacks: 1
       model_group_alias:
-        external/supervisor: external/codex/gpt-6.2-sol
-        external/codex/gpt-sol: external/codex/gpt-6.2-sol
-        external/codex/gpt-astra: external/codex/gpt-6.2-astra
-        external/codex/gpt-terra: external/codex/gpt-6.1-terra
-        external/codex/gpt-luna: external/codex/gpt-6-luna
-        external/openrouter/deepseek-flash: external/openrouter/deepseek-v4.1-flash-1017
-        external/openrouter/glm: external/openrouter/glm-5.3
-        external/openrouter/glm-flash: external/openrouter/glm-5.3-flash
-        external/openrouter/solar-mini: external/openrouter/solar-mini-4-5
-        external/openrouter/jev-1.14: external/openrouter/jev
+        external/supervisor: external/codex/gpt-sol
         agent/decision: external/openrouter/jev
 
     general_settings:

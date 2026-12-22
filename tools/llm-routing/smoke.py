@@ -13,15 +13,11 @@ import uuid
 BASE_URL = "http://127.0.0.1:4000"
 MCP_GROUPS = {"knowledge", "ocireg", "pricecheck", "trilium", "unifi"}
 GATEWAY_MODELS = {
-    "external/codex/gpt-6.2-astra", "external/codex/gpt-6.1-terra", "external/codex/gpt-6-luna",
     "external/codex/gpt-sol", "external/codex/gpt-terra", "external/codex/gpt-luna", "external/codex/gpt-astra",
     "external/openrouter/deepseek-flash", "external/openrouter/glm", "external/openrouter/glm-flash",
     "external/openrouter/solar-mini", "external/openrouter/jev",
     "agent/coder", "agent/decision", "agent/lightweight", "agent/supervisor", "agent/worker",
-    "external/codex/gpt-6.2-sol", "external/supervisor", "local/qwen-3-embedding-0.6b",
-    "local/qwen-3.8-27b", "external/openrouter/deepseek-v4.1-flash-1017",
-    "external/openrouter/glm-5.3", "external/openrouter/glm-5.3-flash",
-    "external/openrouter/jev-1.14", "external/openrouter/solar-mini-4-5",
+    "external/supervisor", "local/qwen-3-embedding-0.6b", "local/qwen-3.8-27b",
 }
 
 
@@ -55,6 +51,8 @@ def events(body):
 def gateway_checks(key):
     request("/health/liveliness", key)
     models = {item["id"] for item in json.loads(request("/v1/models", key))["data"]}
+    unexpected = {name for name in models - GATEWAY_MODELS if name.startswith(("external/codex/", "external/openrouter/"))}
+    require(not unexpected, f"Unexpected direct models: {sorted(unexpected)}")
     expected = GATEWAY_MODELS
     require(expected <= models, f"Missing baseline model aliases: {sorted(expected - models)}")
     print(f"Gateway healthy, all {len(expected)} expected model aliases present")
