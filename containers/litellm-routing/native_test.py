@@ -117,7 +117,7 @@ def alias_checks():
         payload = {"state": "ok", "questions": {"ok": {"type": "noul", "instructions": "Is it OK?"}}}
         key = decision if name == "agent/decision" else stable
         body = invoke(key, "systemone", payload, name, hits=("decision",))
-        assert ARRIVALS == [("decision", "typesafe/jev-1.14")]
+        assert ARRIVALS == [("decision", "typesafe/jev-1.16")]
         assert json.loads(body)["answers"]["ok"]["noul"] == 1
         invoke(supervisor, "systemone", payload, name, status=403)
     for public in sorted(direct - {"external/openrouter/jev"}):

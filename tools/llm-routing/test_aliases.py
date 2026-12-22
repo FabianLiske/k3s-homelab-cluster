@@ -24,7 +24,10 @@ class AliasTests(unittest.TestCase):
         self.assertNotIn("external/supervisor", direct)
         self.assertTrue(set(clients.RENAMES).isdisjoint(direct.keys() | aliases.keys()))
         self.assertEqual(direct["external/codex/gpt-sol"]["model"], "chatgpt/gpt-6.2-sol")
-        self.assertEqual(direct["external/openrouter/jev"]["model"], "openrouter/typesafe/jev-1.14")
+        self.assertEqual(direct["external/openrouter/jev"]["model"], "openrouter/typesafe/jev-1.16")
+        self.assertEqual(direct["external/codex/gpt-astra"]["model"], "chatgpt/gpt-6.3-astra")
+        self.assertEqual(direct["external/openrouter/deepseek-flash"]["model"],
+                         "openrouter/deepseek/deepseek-v4.1-flash-1214")
         roles = {"agent/supervisor": ("codex/gpt-sol", "openrouter/glm"),
                  "agent/coder": ("codex/gpt-terra", "openrouter/deepseek-flash"),
                  "agent/worker": ("codex/gpt-luna", "openrouter/glm-flash"),

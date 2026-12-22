@@ -31,7 +31,7 @@ data:
       - model_name: external/openrouter/jev
         litellm_params:
           # Decision model: call /v1/systemone or /v1/decisions.
-          model: openrouter/typesafe/jev-1.14
+          model: openrouter/typesafe/jev-1.16
           api_key: os.environ/OPENROUTER_API_KEY
 
       # Direct model aliases. The agent groups below reuse these provider settings.
@@ -68,7 +68,7 @@ data:
 
       - model_name: external/codex/gpt-astra
         litellm_params:
-          model: chatgpt/gpt-6.2-astra
+          model: chatgpt/gpt-6.3-astra
           use_chat_completions_api: false
           num_retries: 0
           timeout: *routing_timeout
@@ -78,7 +78,7 @@ data:
 
       - model_name: external/openrouter/deepseek-flash
         litellm_params: &openrouter_deepseek
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
+          model: openrouter/deepseek/deepseek-v4.1-flash-1214
           api_key: os.environ/OPENROUTER_API_KEY
           use_chat_completions_api: true
           num_retries: 0

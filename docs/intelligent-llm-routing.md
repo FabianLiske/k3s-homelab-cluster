@@ -27,14 +27,14 @@ of both the quota decision and reported usage costs.
 | Public family under `external/` | Existing provider pin |
 |---|---|
 | `codex/gpt-sol` | `chatgpt/gpt-6.2-sol` |
-| `codex/gpt-astra` | `chatgpt/gpt-6.2-astra` |
+| `codex/gpt-astra` | `chatgpt/gpt-6.3-astra` |
 | `codex/gpt-terra` | `chatgpt/gpt-6.1-terra` |
 | `codex/gpt-luna` | `chatgpt/gpt-6-luna` |
-| `openrouter/deepseek-flash` | `openrouter/deepseek/deepseek-v4.1-flash-1017` |
+| `openrouter/deepseek-flash` | `openrouter/deepseek/deepseek-v4.1-flash-1214` |
 | `openrouter/glm` | `openrouter/z-ai/glm-5.3` |
 | `openrouter/glm-flash` | `openrouter/z-ai/glm-5.3-flash` |
 | `openrouter/solar-mini` | `openrouter/upstage/solar-mini-4-5` |
-| `openrouter/jev` | `openrouter/typesafe/jev-1.14` |
+| `openrouter/jev` | `openrouter/typesafe/jev-1.16` |
 
 Each family is a single LiteLLM model_name. Only litellm_params.model
 contains the provider version. Direct deployment IDs follow the stable
@@ -87,24 +87,20 @@ map come from the manifest. The failure simulations use test role groups.
    `minimal-quota-routing-v1`. Recheck readiness, old names and ACLs.
    Preserve auth state, storage, schema, policy and image.
 
-### Separate upgrade candidates
+### Upstream revision astra-63-jev-116-deepseek-1214
 
-The public OpenRouter endpoint listings on 2026-12-22 support a separate
-review of these pins. No paid inference or pin change was performed.
+The three direct groups use the pins in the table above. No client changes
+are needed. [Astra 6.3](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+uses the Codex Responses adapter. [Jev 1.16](https://openrouter.ai/typesafe/jev-1.16)
+also serves `agent/decision` on the Decision API.
+[DeepSeek Flash 1214](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1214)
+also serves the paid `agent/coder` fallback through the shared YAML anchor.
+The Codex primary remains Terra. Price caps and quota thresholds are unchanged.
 
-- [DeepSeek Flash 1214](https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash-1214/endpoints)
-  would use `openrouter/deepseek/deepseek-v4.1-flash-1214`. Relace listed
-  1,048,576 context and 943,718 output tokens with tools, tool choice and
-  reasoning at USD 0.02/0.10 per million input/output tokens. Prices and
-  limits vary by provider. Validate max reasoning effort, streaming and
-  tool calls through the existing chat adapter under the USD 0.40/1.50 caps.
-  The shared anchor also changes the paid coder fallback.
-- [Jev 1.16](https://openrouter.ai/api/v1/models/typesafe/jev-1.16/endpoints)
-  would use `openrouter/typesafe/jev-1.16`. TypeSafe lists 262,144 context
-  and 235,929 maximum completion tokens, unchanged from 1.14. The endpoint
-  quote was USD 0.021/0 per million input/output tokens with a 50% discount.
-  Recheck prices, question limits, response schema and decision quality
-  against representative fixtures before updating the shared Decision route.
+Check the live model mappings after deployment. Catalog and mock tests cannot
+confirm subscription entitlement, actual charges or model quality. For an
+approved rollback revert the pin commit, restoring Astra 6.2, Jev 1.14,
+DeepSeek 1017 and `stable-direct-aliases-v2` together. Keep the stable names.
 
 ## Order chain and evidence
 
