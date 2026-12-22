@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: knowledge-service
-          image: ghcr.io/fabianliske/k3s-homelab-cluster/knowledge-pipeline:511a5cdfd263efdf240ab13f04bdab2992730f46
+          image: ghcr.io/fabianliske/k3s-homelab-cluster/knowledge-pipeline:f65a66a2f854d8a9c649e296ee28d12b2f86dbc8
           imagePullPolicy: IfNotPresent
           env:
             - name: PORT
@@ -40,7 +40,7 @@ spec:
                   name: qdrant-secret
                   key: api_key
             - name: QDRANT_COLLECTION
-              value: kb
+              value: kb-v2
             - name: TRILIUM_URL
               value: http://trilium-svc.svc-trilium.svc.cluster.local:80
             - name: TRILIUM_TOKEN
@@ -49,9 +49,14 @@ spec:
                   name: knowledge-pipeline-secret
                   key: TRILIUM_TOKEN
             - name: EMBED_URL
-              value: http://embeddings.svc-llm.svc.cluster.local:8080
+              value: http://litellm.svc-llm.svc.cluster.local:4000
+            - name: EMBED_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-embed-secret
+                  key: api_key
             - name: EMBED_MODEL
-              value: Qwen/Qwen3-Embedding-0.6B
+              value: external/openrouter/qwen3-embedding
             - name: KNOWLEDGE_API_KEYS
               valueFrom:
                 secretKeyRef:

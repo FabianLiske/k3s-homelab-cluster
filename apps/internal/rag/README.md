@@ -8,7 +8,9 @@ Dies ist die **Infrastruktur-Basis** für den späteren Knowledge-Store:
 - **Docling-Serve v1.38.2 (CPU)** — Dokument-Konvertierung (u.a. PDF → strukturiertes Markdown) inkl. Web-UI
 
 **Noch NICHT enthalten:** RAG-Pipeline, Knowledge-Service, Trilium-Sync,
-Retrieval/Embedding-Orchestrierung und die Embedding-Modellumstellung.
+Retrieval/Embedding-Orchestrierung.
+Die Embedding-Konfiguration verwendet LiteLLM/OpenRouter mit
+Qwen3-Embedding-8B (4096d) und der Qdrant-Collection `kb-v2`.
 Die Dienste sind isoliert deploybar und einzeln betreibbar; die Pipeline
 kommt in einem separaten Schritt.
 

@@ -3,7 +3,7 @@
 
 Einrichtet beides in einem Durchlauf:
   1. MCP-Tool-Server "Knowledge Store" (/v1/configs/tool_servers)
-  2. External Knowledge Source (Qdrant-Kollektion "kb") inkl. Live-Test
+  2. External Knowledge Source (Qdrant-Kollektion "kb-v2") inkl. Live-Test
 
 Voraussetzung: Index muss Daten enthalten (sonst liefert der EKS-Test
 keine Treffer und das Script beendet mit Exit 1).
@@ -32,7 +32,7 @@ OWUI_BASE = "http://open-webui.svc-llm.svc.cluster.local:8080"
 KB_MCP_URL = "http://knowledge-service.svc-rag.svc.cluster.local:80"
 KB_MCP_PATH = "/mcp"
 QDRANT_ENDPOINT = "http://qdrant.svc-rag.svc.cluster.local:80"
-COLLECTION = "kb"
+COLLECTION = "kb-v2"
 MCP_ID = "knowledge-store"
 KB_NAME = "Wissensbasis (Trilium RAG)"
 TEST_QUERY = "B60 Power Limit wk-5 vLLM Benchmark"
@@ -234,7 +234,7 @@ def setup_eks(token: str) -> None:
         {
             "name": KB_NAME,
             "description": (
-                "RAG-Index der Trilium-Wissensbasis (Kollektion 'kb', Qdrant in svc-rag). "
+                "RAG-Index der Trilium-Wissensbasis (Kollektion 'kb-v2', Qdrant in svc-rag). "
                 "Dense-Suche ueber alle indexierten Notizen."
             ),
             "connection_id": connection_id,
