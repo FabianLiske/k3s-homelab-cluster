@@ -5,6 +5,7 @@ resources:
   - litellm-database-secret.yaml
   - trilium-mcp-secret.yaml
   - knowledge-mcp-secret.yaml
+  - gymtracker-mcp-secret.yaml
   - configmap.yaml
   - chatgpt-auth-pvc.yaml
   - postgresql-pvc.yaml

@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       annotations:
-        llm.rohrbom.be/config-revision: "openrouter-qwen3-embedding-8b"
+        llm.rohrbom.be/config-revision: "gymtracker-mcp-v1"
         llm.rohrbom.be/secret-revision: "2026-09-05-rotate-1"
       labels:
         app.kubernetes.io/name: litellm
@@ -123,6 +123,12 @@ spec:
                 secretKeyRef:
                   name: litellm-database-secrets
                   key: POSTGRES_PASSWORD
+            # Rotate with svc-gymtracker/gymtracker-backend (adminToken).
+            - name: GYMTRACKER_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: gymtracker-mcp-secret
+                  key: GYMTRACKER_MCP_TOKEN
             - name: TRILIUM_MCP_TOKEN
               valueFrom:
                 secretKeyRef:

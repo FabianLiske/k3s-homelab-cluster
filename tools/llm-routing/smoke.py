@@ -11,7 +11,7 @@ import urllib.request
 import uuid
 
 BASE_URL = "http://127.0.0.1:4000"
-MCP_GROUPS = {"knowledge", "ocireg", "pricecheck", "trilium", "unifi"}
+MCP_GROUPS = {"gymtracker", "knowledge", "ocireg", "pricecheck", "trilium", "unifi"}
 GATEWAY_MODELS = {
     "external/codex/gpt-sol", "external/codex/gpt-terra", "external/codex/gpt-luna", "external/codex/gpt-astra",
     "external/openrouter/deepseek-flash", "external/openrouter/glm", "external/openrouter/glm-flash",
