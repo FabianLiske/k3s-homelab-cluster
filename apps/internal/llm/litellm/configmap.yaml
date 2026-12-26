@@ -12,6 +12,15 @@ data:
         model_info:
           mode: embedding
 
+      - model_name: external/openrouter/fish-audio-pro
+        litellm_params:
+          # Use OpenRouter's OpenAI-compatible speech endpoint on the pinned gateway.
+          model: openai/fish-audio/s3-pro:free
+          api_base: https://openrouter.ai/api/v1
+          api_key: os.environ/OPENROUTER_API_KEY
+        model_info:
+          mode: audio_speech
+
       - model_name: external/openrouter/jev
         litellm_params:
           # Decision model: call /v1/systemone or /v1/decisions.

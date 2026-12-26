@@ -17,7 +17,7 @@ GATEWAY_MODELS = {
     "external/openrouter/deepseek-flash", "external/openrouter/glm", "external/openrouter/glm-flash",
     "external/openrouter/solar-mini", "external/openrouter/jev",
     "agent/coder", "agent/decision", "agent/lightweight", "agent/supervisor", "agent/worker",
-    "external/openrouter/qwen3-embedding",
+    "external/openrouter/qwen3-embedding", "external/openrouter/fish-audio-pro",
 }
 
 

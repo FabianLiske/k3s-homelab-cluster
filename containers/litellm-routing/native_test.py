@@ -63,6 +63,16 @@ def invoke(key, route="chat/completions", payload=None, model=ROLE, status=200, 
 
 class AliasProbe(Upstream):
     def do_POST(self):
+        if self.path == "/paid/audio/speech":
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            ARRIVALS.append(("speech", data["model"]))
+            body = b"ID3-fixture"
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path != "/paid/alpha/decisions":
             return super().do_POST()
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -120,7 +130,13 @@ def alias_checks():
         assert ARRIVALS == [("decision", "typesafe/jev-1.16")]
         assert json.loads(body)["answers"]["ok"]["noul"] == 1
         invoke(supervisor, "systemone", payload, name, status=403)
-    for public in sorted(direct - {"external/openrouter/jev"}):
+    speech = "external/openrouter/fish-audio-pro"
+    payload = {"input": "Hallo", "voice": "alloy", "response_format": "mp3"}
+    body = invoke(stable, "audio/speech", payload, speech, hits=("speech",))
+    assert ARRIVALS == [("speech", "fish-audio/s3-pro:free")]
+    assert body == "ID3-fixture"
+    invoke(supervisor, "audio/speech", payload, speech, status=403)
+    for public in sorted(direct - {"external/openrouter/jev", speech}):
         codex = public.startswith("external/codex/")
         route, data, hits = ("responses", RESPONSES, ("codex",)) if codex else ("chat/completions", CHAT, ("paid",))
         invoke(stable, route, data, public, hits=hits)
