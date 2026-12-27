@@ -40,7 +40,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: gymtracker-backend
-          image: ghcr.io/fabianliske/gymtracker-backend:sha-18e0f89@sha256:f5e937f2052588f9a751f61a9efe118ad4eb91ee0ad51e9b0f9693104ba19e32
+          image: ghcr.io/fabianliske/gymtracker-backend:sha-fa6b386@sha256:b57f6b65c3bfaa2997902070daafdd6baafc207c8f1058acf990dddc14473710
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
