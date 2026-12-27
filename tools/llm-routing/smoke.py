@@ -14,7 +14,7 @@ BASE_URL = "http://127.0.0.1:4000"
 MCP_GROUPS = {"gymtracker", "knowledge", "ocireg", "pricecheck", "trilium", "unifi"}
 GATEWAY_MODELS = {
     "external/codex/gpt-sol", "external/codex/gpt-terra", "external/codex/gpt-luna", "external/codex/gpt-astra",
-    "external/openrouter/deepseek-flash", "external/openrouter/glm", "external/openrouter/glm-flash",
+    "external/openrouter/deepseek-flash", "external/openrouter/kimi-k3.2-flash",
     "external/openrouter/solar-mini", "external/openrouter/jev",
     "agent/coder", "agent/decision", "agent/lightweight", "agent/supervisor", "agent/worker",
     "external/openrouter/qwen3-embedding", "external/openrouter/fish-audio-pro",

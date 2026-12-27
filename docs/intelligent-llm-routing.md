@@ -31,8 +31,7 @@ of both the quota decision and reported usage costs.
 | `codex/gpt-terra` | `chatgpt/gpt-6.1-terra` |
 | `codex/gpt-luna` | `chatgpt/gpt-6-luna` |
 | `openrouter/deepseek-flash` | `openrouter/deepseek/deepseek-v4.1-flash-1214` |
-| `openrouter/glm` | `openrouter/z-ai/glm-5.3` |
-| `openrouter/glm-flash` | `openrouter/z-ai/glm-5.3-flash` |
+| `openrouter/kimi-k3.2-flash` | `openrouter/moonshotai/kimi-k3.2-flash` |
 | `openrouter/solar-mini` | `openrouter/upstage/solar-mini-4-5` |
 | `openrouter/jev` | `openrouter/typesafe/jev-1.16` |
 
@@ -101,6 +100,20 @@ Check the live model mappings after deployment. Catalog and mock tests cannot
 confirm subscription entitlement, actual charges or model quality. For an
 approved rollback revert the pin commit, restoring Astra 6.2, Jev 1.14,
 DeepSeek 1017 and `stable-direct-aliases-v2` together. Keep the stable names.
+
+### Upstream revision kimi-k32-supervisor-deepseek-worker
+
+The GLM 5.3 direct aliases retire; `external/openrouter/kimi-k3.2-flash`
+replaces them. The managed supervisor fallback moves from GLM 5.3 to Kimi
+K3.2 Flash; the worker fallback moves from GLM 5.3 Flash to DeepSeek Flash
+1214 (shared anchor with the coder fallback). Order, `model_info` ID prefixes,
+the quota hook, collector and policy are unchanged, so the gateway image and
+policy ConfigMap stay as they are. Clients that still request
+`external/openrouter/glm` or `external/openrouter/glm-flash` must switch to
+the new alias or to `agent/*`; `tools/llm-routing/migrate_clients.py` maps the
+retired names to Kimi K3.2 Flash and DeepSeek Flash respectively. Price caps:
+Kimi K3.2 Flash 0.35/1.3 USD per million tokens. For rollback restore the
+previous commit's catalog and revision together.
 
 ## Order chain and evidence
 

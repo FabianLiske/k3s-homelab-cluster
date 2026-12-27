@@ -99,6 +99,8 @@ def alias_checks():
         "external/codex/gpt-6.2-astra",
         "external/codex/gpt-6.2-sol",
         "external/openrouter/deepseek-v4.1-flash-1017",
+        "external/openrouter/glm",
+        "external/openrouter/glm-flash",
         "external/openrouter/glm-5.3",
         "external/openrouter/glm-5.3-flash",
         "external/openrouter/jev-1.14",

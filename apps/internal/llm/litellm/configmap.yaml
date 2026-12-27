@@ -90,40 +90,23 @@ data:
           id: routing:openrouter:external/openrouter/deepseek-flash
           mode: chat
 
-      - model_name: external/openrouter/glm
-        litellm_params: &openrouter_glm
-          model: openrouter/z-ai/glm-5.3
+      - model_name: external/openrouter/kimi-k3.2-flash
+        litellm_params: &openrouter_kimi
+          model: openrouter/moonshotai/kimi-k3.2-flash
           api_key: os.environ/OPENROUTER_API_KEY
           use_chat_completions_api: true
           num_retries: 0
           timeout: *routing_timeout
           extra_body:
             provider:
+              sort: price
               allow_fallbacks: false
               require_parameters: true
               max_price:
-                prompt: 0.6
-                completion: 3.1
+                prompt: 0.35
+                completion: 1.3
         model_info:
-          id: routing:openrouter:external/openrouter/glm
-          mode: chat
-
-      - model_name: external/openrouter/glm-flash
-        litellm_params: &openrouter_glm_flash
-          model: openrouter/z-ai/glm-5.3-flash
-          api_key: os.environ/OPENROUTER_API_KEY
-          use_chat_completions_api: true
-          num_retries: 0
-          timeout: *routing_timeout
-          extra_body:
-            provider:
-              allow_fallbacks: false
-              require_parameters: true
-              max_price:
-                prompt: 0.3
-                completion: 1.0
-        model_info:
-          id: routing:openrouter:external/openrouter/glm-flash
+          id: routing:openrouter:external/openrouter/kimi-k3.2-flash
           mode: chat
 
       - model_name: external/openrouter/solar-mini
@@ -151,7 +134,7 @@ data:
           id: routing:codex:agent/supervisor
           mode: responses
       - model_name: agent/supervisor
-        litellm_params: {<<: *openrouter_glm, order: 2}
+        litellm_params: {<<: *openrouter_kimi, order: 2}
         model_info:
           id: routing:openrouter:agent/supervisor
           mode: chat
@@ -173,7 +156,7 @@ data:
           id: routing:codex:agent/worker
           mode: responses
       - model_name: agent/worker
-        litellm_params: {<<: *openrouter_glm_flash, order: 2}
+        litellm_params: {<<: *openrouter_deepseek, order: 2}
         model_info:
           id: routing:openrouter:agent/worker
           mode: chat

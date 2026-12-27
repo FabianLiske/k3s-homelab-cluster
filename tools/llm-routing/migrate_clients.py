@@ -12,14 +12,16 @@ RENAMES = {
     "external/codex/gpt-6.1-terra": "external/codex/gpt-terra",
     "external/codex/gpt-6-luna": "external/codex/gpt-luna",
     "external/openrouter/deepseek-v4.1-flash-1017": "external/openrouter/deepseek-flash",
-    "external/openrouter/glm-5.3": "external/openrouter/glm",
-    "external/openrouter/glm-5.3-flash": "external/openrouter/glm-flash",
+    "external/openrouter/glm": "external/openrouter/kimi-k3.2-flash",
+    "external/openrouter/glm-5.3": "external/openrouter/kimi-k3.2-flash",
+    "external/openrouter/glm-flash": "external/openrouter/deepseek-flash",
+    "external/openrouter/glm-5.3-flash": "external/openrouter/deepseek-flash",
     "external/openrouter/solar-mini-4-5": "external/openrouter/solar-mini",
     "external/openrouter/jev-1.14": "external/openrouter/jev",
 }
 LABELS = {
     "gpt-sol": "GPT Sol", "gpt-terra": "GPT Terra", "gpt-luna": "GPT Luna", "gpt-astra": "GPT Astra",
-    "deepseek-flash": "DeepSeek Flash", "glm": "GLM", "glm-flash": "GLM Flash", "solar-mini": "Solar Mini",
+    "deepseek-flash": "DeepSeek Flash", "kimi-k3.2-flash": "Kimi K3.2 Flash", "solar-mini": "Solar Mini",
     "jev": "Jev",
 }
 

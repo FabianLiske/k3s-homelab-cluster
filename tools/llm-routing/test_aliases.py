@@ -17,9 +17,11 @@ class AliasTests(unittest.TestCase):
         config = yaml.safe_load(yaml.safe_load((ROOT / "configmap.yaml").read_text())["data"]["config.yaml"])
         aliases = config["router_settings"]["model_group_alias"]
         models = config["model_list"]
-        direct = {m["model_name"]: m["litellm_params"] for m in models if m["model_name"].startswith("external/")}
+        direct = {m["model_name"]: m["litellm_params"] for m in models
+                  if m["model_name"].startswith("external/")
+                  and (m.get("model_info") or {}).get("mode") not in ("embedding", "audio_speech")}
         self.assertEqual(set(direct), set(clients.RENAMES.values()))
-        self.assertEqual(sum(m["model_name"] in direct for m in models), 9)
+        self.assertEqual(sum(m["model_name"] in direct for m in models), 8)
         self.assertEqual(aliases, {"agent/decision": "external/openrouter/jev"})
         self.assertNotIn("external/supervisor", direct)
         self.assertTrue(set(clients.RENAMES).isdisjoint(direct.keys() | aliases.keys()))
@@ -28,9 +30,11 @@ class AliasTests(unittest.TestCase):
         self.assertEqual(direct["external/codex/gpt-astra"]["model"], "chatgpt/gpt-6.3-astra")
         self.assertEqual(direct["external/openrouter/deepseek-flash"]["model"],
                          "openrouter/deepseek/deepseek-v4.1-flash-1214")
-        roles = {"agent/supervisor": ("codex/gpt-sol", "openrouter/glm"),
+        self.assertEqual(direct["external/openrouter/kimi-k3.2-flash"]["model"],
+                         "openrouter/moonshotai/kimi-k3.2-flash")
+        roles = {"agent/supervisor": ("codex/gpt-sol", "openrouter/kimi-k3.2-flash"),
                  "agent/coder": ("codex/gpt-terra", "openrouter/deepseek-flash"),
-                 "agent/worker": ("codex/gpt-luna", "openrouter/glm-flash"),
+                 "agent/worker": ("codex/gpt-luna", "openrouter/deepseek-flash"),
                  "agent/lightweight": ("codex/gpt-luna", "openrouter/solar-mini")}
         for name, pair in roles.items():
             deployments = [m for m in models if m["model_name"] == name]
